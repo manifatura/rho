@@ -4,10 +4,10 @@ A coding agent in the terminal, built on manifatura. It lives in this repository
 manifatura grows the pieces it needs; it is not published.
 
 ```sh
-cargo run -p rho                     # open the workspace; no sign-in needed
-cargo run -p rho -- --continue       # the latest session here
-cargo run -p rho -- --resume [ID]    # one of them, or the list
-cargo run -p rho -- models           # models of every connected provider
+cargo run                     # open the workspace; no sign-in needed
+cargo run -- --continue       # the latest session here
+cargo run -- --resume [ID]    # one of them, or the list
+cargo run -- models           # models of every connected provider
 ```
 
 Use `/connect` to connect a provider. Several can be connected at once, and `/models` lists all of their models as `<provider>/<model id>`:
