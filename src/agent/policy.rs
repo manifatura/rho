@@ -118,7 +118,7 @@ pub(super) fn policy(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use manifatura::actions::Approvals;
     use manifatura::kit::agents::Definition;
@@ -190,12 +190,13 @@ mod tests {
             .tool(&crawl)
             .tool(&delete)
             .tool(subs.tool())
-            .hooks(policy.hide_denied())
-            .hooks(policy.hooks(&approvals));
+            .hooks(policy.hide_denied());
         let rt = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(
-                manifatura::actions::MemoryJournal::new(),
-            ))
+            .runner(
+                manifatura::actions::Actions::new()
+                    .authorize(policy.clone())
+                    .approvals(&approvals),
+            )
             .provider(provider.clone())
             .build();
         rt.session(&agent, SessionId::new())
@@ -236,7 +237,7 @@ mod tests {
     }
 
     /// A server on 127.0.0.1 where `/other` redirects to `localhost` and anything else is a page; its port.
-    async fn redirecting_server() -> u16 {
+    pub(crate) async fn redirecting_server() -> u16 {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -292,13 +293,13 @@ mod tests {
             .call(FETCH_TOOL, json!({ "url": url }))
             .call(FETCH_TOOL, json!({ "url": url }))
             .text("done");
-        let agent = Agent::new("test")
-            .tool(crate::agent::tools::web_fetch())
-            .hooks(policy.hooks(&approvals));
+        let agent = Agent::new("test").tool(crate::agent::tools::web_fetch());
         let rt = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(
-                manifatura::actions::MemoryJournal::new(),
-            ))
+            .runner(
+                manifatura::actions::Actions::new()
+                    .authorize(policy.clone())
+                    .approvals(&approvals),
+            )
             .provider(provider.clone())
             .build();
         let session = rt.session(&agent, SessionId::new());
@@ -455,14 +456,13 @@ mod tests {
             )
             .call("exec_command", json!({"cmd": "npm install left-pad"}))
             .text("done");
-        let agent = Agent::new("test")
-            .name(AGENT_NAME)
-            .tool(&tool)
-            .hooks(policy.hooks(&approvals));
+        let agent = Agent::new("test").name(AGENT_NAME).tool(&tool);
         let rt = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(
-                manifatura::actions::MemoryJournal::new(),
-            ))
+            .runner(
+                manifatura::actions::Actions::new()
+                    .authorize(policy.clone())
+                    .approvals(&approvals),
+            )
             .provider(provider)
             .build();
         rt.session(&agent, SessionId::new())

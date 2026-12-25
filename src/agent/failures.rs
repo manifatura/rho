@@ -40,7 +40,7 @@ const ERROR: &str = "Error: ";
 #[cfg(test)]
 mod tests {
     use super::*;
-    use manifatura::actions::{Actions, Authorization, Authorize, MemoryJournal};
+    use manifatura::actions::{Actions, Authorization, Authorize};
     use manifatura::testing::ScriptedProvider;
     use manifatura::{Agent, Runtime, SessionId, Tool};
     use serde_json::{Value, json};
@@ -67,7 +67,7 @@ mod tests {
             })
             .hooks(tool_results());
         let rt = Runtime::builder()
-            .runner(Actions::new(MemoryJournal::new()))
+            .runner(Actions::new())
             .provider(provider.clone())
             .build();
         let session = rt.session(&agent, SessionId::from("s"));

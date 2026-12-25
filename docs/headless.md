@@ -39,7 +39,7 @@ Suspended (approval) waiting on `exec_command`.
 | `rho deny <TOKEN> [--reason <REASON>]` | Denies it; the reason is shown to the model |
 | `rho --resume <ID> -p ""` | Carries the turn on, running or skipping the call |
 
-Other questions that need a person, such as following a redirect to another host, are denied in a headless run.
+A redirect to another host follows your rules, as a fetch of that host. Where they would ask, a headless run refuses it: a call can't wait for you halfway.
 
 ## Exit codes
 
