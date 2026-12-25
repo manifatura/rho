@@ -49,50 +49,6 @@ pub(crate) fn ago(ms: u64) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-    use manifatura::{
-        Agent, MemoryStore, OutputFormat, Runtime, SessionId, testing::ScriptedProvider,
-    };
-
-    #[tokio::test]
-    async fn suggest_title_uses_structured_output_when_supported() {
-        let p = ScriptedProvider::new()
-            .text(r#"{"title":"Fix OAuth token refresh"}"#)
-            .text("Plain fallback title");
-        let rt = Runtime::builder()
-            .provider(p.clone())
-            .store(Arc::new(MemoryStore::new()))
-            .model("openai/m-struct")
-            .build();
-        let session = rt.session(&Agent::new("x"), SessionId::new());
-
-        let mut m_struct = Model::new("openai/m-struct");
-        m_struct.structured_output = true;
-        let m_plain = Model::new("openai/m-plain");
-        let models = vec![m_struct, m_plain];
-
-        let t1 = suggest_title(&session, &models, "openai/m-struct", None, "fix refresh")
-            .await
-            .unwrap();
-        assert_eq!(t1, "Fix OAuth token refresh");
-
-        let t2 = suggest_title(&session, &models, "openai/m-plain", None, "fix refresh")
-            .await
-            .unwrap();
-        assert_eq!(t2, "Plain fallback title");
-
-        let reqs = p.requests();
-        assert!(matches!(
-            reqs[0].output,
-            Some(OutputFormat::JsonSchema { .. })
-        ));
-        assert!(reqs[1].output.is_none());
-    }
-}
 /// Structured title returned via `kit::generate_object` when the active model supports structured
 /// outputs, avoiding quotes or markdown preambles.
 #[derive(Deserialize, JsonSchema)]
@@ -144,4 +100,49 @@ pub(crate) async fn suggest_title(
         .await
         .map_err(anyhow::Error::msg)?;
     Ok(title.text().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use manifatura::{
+        Agent, MemoryStore, OutputFormat, Runtime, SessionId, testing::ScriptedProvider,
+    };
+
+    #[tokio::test]
+    async fn suggest_title_uses_structured_output_when_supported() {
+        let p = ScriptedProvider::new()
+            .text(r#"{"title":"Fix OAuth token refresh"}"#)
+            .text("Plain fallback title");
+        let rt = Runtime::builder()
+            .provider(p.clone())
+            .store(Arc::new(MemoryStore::new()))
+            .model("openai/m-struct")
+            .build();
+        let session = rt.session(&Agent::new("x"), SessionId::new());
+
+        let mut m_struct = Model::new("openai/m-struct");
+        m_struct.structured_output = true;
+        let m_plain = Model::new("openai/m-plain");
+        let models = vec![m_struct, m_plain];
+
+        let t1 = suggest_title(&session, &models, "openai/m-struct", None, "fix refresh")
+            .await
+            .unwrap();
+        assert_eq!(t1, "Fix OAuth token refresh");
+
+        let t2 = suggest_title(&session, &models, "openai/m-plain", None, "fix refresh")
+            .await
+            .unwrap();
+        assert_eq!(t2, "Plain fallback title");
+
+        let reqs = p.requests();
+        assert!(matches!(
+            reqs[0].output,
+            Some(OutputFormat::JsonSchema { .. })
+        ));
+        assert!(reqs[1].output.is_none());
+    }
 }
