@@ -172,9 +172,7 @@ mod tests {
             .call(SKILL_TOOL, json!({"name": name}))
             .text("done");
         let runtime = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(
-                manifatura::actions::MemoryJournal::new(),
-            ))
+            .runner(manifatura::actions::Actions::new())
             .provider(provider.clone())
             .build();
         let session = runtime.session(&agent, SessionId::new());

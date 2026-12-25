@@ -6,11 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use manifatura::actions::{Authorization, Authorize};
-use manifatura::durable::{Durable, DurableApprovals, Gate, GateDecision, Storage};
-use manifatura::policy::{Context as PolicyContext, Effect, Policy, Verdict};
+use manifatura::durable::{DurableApprovals, Storage};
 use manifatura::store::JsonlStore;
-use manifatura::{Event, HookCx, Hooks, TurnOutcome};
+use manifatura::{Event, TurnOutcome};
 use serde_json::json;
 
 use crate::agent::{self, ChatOptions};
@@ -30,61 +28,6 @@ pub(crate) struct HeadlessOptions {
     pub(crate) attach: Vec<String>,
     /// Enable auto mode (allows non-guarded defaults without suspending; guards still suspend).
     pub(crate) auto: bool,
-}
-
-/// Builds a `manifatura-durable` [`Gate`] from `policy` for headless mode: `Allow` passes,
-/// `Deny` denies, and `Ask` suspends, the wait kept in `Storage`, so the process can exit and
-/// resume later after `rho approve <token>`.
-pub(crate) fn policy_gate(policy: Policy) -> Gate {
-    Gate::new(move |action, cx| {
-        let p_cx = PolicyContext::new(cx.session_id()).agent(cx.agent_name());
-        let verdict = policy.decide(action, p_cx);
-        match verdict.effect {
-            Effect::Allow => GateDecision::Allow,
-            Effect::Deny => GateDecision::Deny(denial(verdict)),
-            Effect::Ask => GateDecision::Suspend {
-                kind: "approval".into(),
-                data: json!({
-                    "tool": action.name,
-                    "input": action.input,
-                    "guard": verdict.guard,
-                }),
-            },
-        }
-    })
-}
-
-/// The hooks deciding a headless run's actions by `policy`: tool calls through [`policy_gate`], and what a tool asks
-/// about while it runs, such as a redirect to another host, which gates don't cover. A tool can't pause halfway for
-/// `rho approve`, so what would ask there is refused.
-pub(crate) fn policy_hooks(policy: Policy, durable: &Durable) -> Hooks {
-    let gates = durable.gates([policy_gate(policy.clone())]);
-    gates.on(move |e: Authorize, cx: HookCx| {
-        let policy = policy.clone();
-        async move {
-            if e.action.is_call() {
-                return Authorization::Allow;
-            }
-            let p_cx = PolicyContext::new(cx.session_id()).agent(cx.agent_name());
-            let verdict = policy.decide(&e.action, p_cx);
-            match verdict.effect {
-                Effect::Allow => Authorization::Allow,
-                Effect::Deny => Authorization::Deny(denial(verdict)),
-                Effect::Ask => Authorization::Deny(
-                    "headless mode: it needs approval, and nobody can be asked while a tool runs"
-                        .into(),
-                ),
-            }
-        }
-    })
-}
-
-/// Why `verdict` denies.
-fn denial(verdict: Verdict) -> String {
-    verdict
-        .rule
-        .map(|r| format!("denied by rule {r}"))
-        .unwrap_or_else(|| "denied by policy".into())
 }
 
 /// Runs one headless turn and returns a process exit code (`0` on reply, `2` on suspension).
@@ -296,17 +239,18 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
-    use manifatura::actions::Actions;
+    use manifatura::actions::Approvals;
     use manifatura::durable::MemoryStorage;
+    use manifatura::policy::{Effect, Policy};
     use manifatura::{Agent, MemoryStore, Runtime, SessionId, Tool, testing::ScriptedProvider};
 
     #[tokio::test]
-    async fn headless_policy_gate_suspends_ask_calls_and_approves_across_resume() {
+    async fn a_headless_call_the_rules_ask_about_waits_and_is_approved_across_resume() {
         let policy = Policy::new()
             .default(Effect::Ask)
             .default_for("read", Effect::Allow);
         let journal: Arc<dyn Storage> = Arc::new(MemoryStorage::new());
-        let durable = Durable::new(journal.clone(), None, crate::agent::on_resume);
+        let durable = crate::agent::durable(journal.clone());
 
         let read_runs = Arc::new(AtomicUsize::new(0));
         let exec_runs = Arc::new(AtomicUsize::new(0));
@@ -329,13 +273,14 @@ mod tests {
             .provider(p)
             .store(Arc::new(MemoryStore::new()))
             .model("m")
-            .runner(Actions::new(durable.clone()))
+            .runner(crate::agent::actions(
+                policy,
+                durable,
+                &Approvals::new(),
+                true,
+            ))
             .build();
-        let agent = Agent::new("x")
-            .tool(read)
-            .tool(exec)
-            .hooks(durable.hooks())
-            .hooks(policy_hooks(policy, &durable));
+        let agent = Agent::new("x").tool(read).tool(exec);
         let session = rt.session(&agent, SessionId::from("h-1"));
 
         let susp = session
@@ -371,11 +316,7 @@ mod tests {
     /// What `web_fetch` gives for a URL that redirects from 127.0.0.1 to localhost, headless under `policy`.
     async fn fetch_redirected(policy: Policy) -> String {
         use manifatura::Content;
-        let durable = Durable::new(
-            Arc::new(MemoryStorage::new()),
-            None,
-            crate::agent::on_resume,
-        );
+        let durable = crate::agent::durable(Arc::new(MemoryStorage::new()));
         let port = crate::agent::policy::tests::redirecting_server().await;
         let url = format!("http://127.0.0.1:{port}/other");
         let rt = Runtime::builder()
@@ -385,12 +326,14 @@ mod tests {
                     .text("done"),
             )
             .model("m")
-            .runner(Actions::new(durable.clone()))
+            .runner(crate::agent::actions(
+                policy,
+                durable,
+                &Approvals::new(),
+                true,
+            ))
             .build();
-        let agent = Agent::new("x")
-            .tool(crate::agent::tools::web_fetch())
-            .hooks(durable.hooks())
-            .hooks(policy_hooks(policy, &durable));
+        let agent = Agent::new("x").tool(crate::agent::tools::web_fetch());
         let session = rt.session(&agent, SessionId::new());
         let turn = session.prompt("fetch").await.unwrap().wait().await;
         turn.unwrap().into_reply().expect("replied");
@@ -420,12 +363,90 @@ mod tests {
         let host = || Rule::resource("web_fetch", "localhost");
 
         let denied = fetch_redirected(fetches().rule(host(), Effect::Deny)).await;
-        assert!(denied.contains("refused: denied by rule"), "{denied}");
+        assert!(denied.contains("rule `web_fetch(localhost)`"), "{denied}");
 
         let asks = fetch_redirected(fetches()).await;
-        assert!(asks.contains("refused: headless"), "{asks}");
+        assert!(
+            asks.contains("nobody can be asked while a tool runs"),
+            "{asks}"
+        );
 
         let allowed = fetch_redirected(fetches().rule(host(), Effect::Allow)).await;
         assert!(allowed.ends_with("\n\npage"), "{allowed}");
+    }
+
+    /// A turn calling `deploy` once under `policy`, in the session `s` of `store`, as a new process runs it.
+    async fn deploy(
+        policy: Policy,
+        store: &Arc<MemoryStore>,
+        approvals: &Approvals,
+        headless: bool,
+    ) -> TurnOutcome {
+        let durable = crate::agent::durable(Arc::new(MemoryStorage::new()));
+        let rt = Runtime::builder()
+            .provider(
+                ScriptedProvider::new()
+                    .call("deploy", json!({}))
+                    .text("done"),
+            )
+            .store(store.clone())
+            .model("m")
+            .runner(crate::agent::actions(policy, durable, approvals, headless))
+            .build();
+        let tool = Tool::new("deploy", "Deploys.")
+            .run_json(json!({"type": "object"}), |_, _| async { Ok("ran") });
+        let session = rt.session(&Agent::new("x").tool(tool), SessionId::from("s"));
+        let turn = session.prompt("deploy").await.unwrap();
+        turn.wait().await.unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_you_allowed_for_the_session_on_the_screen_holds_headless() {
+        use manifatura::actions::{Answer, ApprovalEvent};
+        let store = Arc::new(MemoryStore::new());
+        let approvals = Approvals::new();
+        let (a, mut events) = (approvals.clone(), approvals.subscribe());
+        tokio::spawn(async move {
+            while let Ok(event) = events.recv().await {
+                if let ApprovalEvent::Requested(r) = event {
+                    a.answer(&r.id, Answer::AllowAlways);
+                }
+            }
+        });
+        let on_screen = deploy(Policy::new(), &store, &approvals, false).await;
+        on_screen.into_reply().expect("allowed on the screen");
+        let headless = deploy(Policy::new(), &store, &Approvals::new(), true).await;
+        headless.into_reply().expect("not asked about again");
+    }
+
+    #[tokio::test]
+    async fn a_waiting_call_says_why() {
+        let policy = Policy::new().guard("it changes production", |_, _| true);
+        let store = Arc::new(MemoryStore::new());
+        let turn = deploy(policy, &store, &Approvals::new(), true).await;
+        let wait = turn.into_suspended().expect("waits");
+        assert_eq!(wait.data["tool"], "deploy");
+        assert_eq!(wait.data["data"]["input"], json!({}));
+        assert_eq!(wait.data["data"]["reason"], "it changes production");
+    }
+
+    #[tokio::test]
+    async fn resuming_an_empty_session_stops_without_a_model_call() {
+        let provider = ScriptedProvider::new().text("hi");
+        let durable = crate::agent::durable(Arc::new(MemoryStorage::new()));
+        let rt = Runtime::builder()
+            .provider(provider.clone())
+            .model("m")
+            .runner(crate::agent::actions(
+                Policy::new(),
+                durable,
+                &Approvals::new(),
+                true,
+            ))
+            .build();
+        let session = rt.session(&Agent::new("x"), SessionId::new());
+        let stopped = session.resume().await.unwrap().wait().await.unwrap_err();
+        assert!(stopped.to_string().contains("no_history"), "{stopped}");
+        assert!(provider.requests().is_empty());
     }
 }

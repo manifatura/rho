@@ -5,6 +5,9 @@ Changes people notice go under `## Unreleased` as they land. At release, the rel
 ## Unreleased
 
 - **Headless runs apply your rules to redirects.** With `rho -p`, a page that redirected `web_fetch` to another host was followed whatever your rules said, even to a host you deny. Now the rules decide it, and a redirect that would ask is refused.
+- **An "allow for the session" holds in headless runs too.** A session you go on with in `rho -p` no longer waits for approval of what you allowed for the session on the screen.
+- **`rho -p --json` says why a call waits.** The data of a suspended outcome, and of `rho --json waits`, has `reason`, the guard, rule or justification behind the question, in place of `guard`.
+- **Resuming an empty session says so.** `rho --resume <ID> -p ""` stops with an error where there is nothing to carry on, instead of sending the model an empty conversation.
 
 ## 0.1.0
 

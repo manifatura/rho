@@ -190,12 +190,13 @@ pub(crate) mod tests {
             .tool(&crawl)
             .tool(&delete)
             .tool(subs.tool())
-            .hooks(policy.hide_denied())
-            .hooks(policy.hooks(&approvals));
+            .hooks(policy.hide_denied());
         let rt = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(
-                manifatura::actions::MemoryJournal::new(),
-            ))
+            .runner(
+                manifatura::actions::Actions::new()
+                    .authorize(policy.clone())
+                    .approvals(&approvals),
+            )
             .provider(provider.clone())
             .build();
         rt.session(&agent, SessionId::new())
@@ -292,13 +293,13 @@ pub(crate) mod tests {
             .call(FETCH_TOOL, json!({ "url": url }))
             .call(FETCH_TOOL, json!({ "url": url }))
             .text("done");
-        let agent = Agent::new("test")
-            .tool(crate::agent::tools::web_fetch())
-            .hooks(policy.hooks(&approvals));
+        let agent = Agent::new("test").tool(crate::agent::tools::web_fetch());
         let rt = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(
-                manifatura::actions::MemoryJournal::new(),
-            ))
+            .runner(
+                manifatura::actions::Actions::new()
+                    .authorize(policy.clone())
+                    .approvals(&approvals),
+            )
             .provider(provider.clone())
             .build();
         let session = rt.session(&agent, SessionId::new());
@@ -455,14 +456,13 @@ pub(crate) mod tests {
             )
             .call("exec_command", json!({"cmd": "npm install left-pad"}))
             .text("done");
-        let agent = Agent::new("test")
-            .name(AGENT_NAME)
-            .tool(&tool)
-            .hooks(policy.hooks(&approvals));
+        let agent = Agent::new("test").name(AGENT_NAME).tool(&tool);
         let rt = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(
-                manifatura::actions::MemoryJournal::new(),
-            ))
+            .runner(
+                manifatura::actions::Actions::new()
+                    .authorize(policy.clone())
+                    .approvals(&approvals),
+            )
             .provider(provider)
             .build();
         rt.session(&agent, SessionId::new())

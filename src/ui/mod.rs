@@ -2128,6 +2128,16 @@ mod tests {
         .unwrap()
     }
 
+    /// The runner rho gives its runtime, for a test's own.
+    fn runner(ready: &Prepared) -> manifatura::actions::Actions {
+        crate::agent::actions(
+            ready.policy.clone(),
+            ready.durable.clone(),
+            &ready.approvals,
+            false,
+        )
+    }
+
     /// An API key that is never sent.
     fn unused_key() -> Connections {
         Connections::of(vec![Connection::Key {
@@ -2156,7 +2166,7 @@ mod tests {
         let mut app = App::new(dir.clone(), &test_options(), &UiOptions::default());
         let mut ready = prepare(&dir, store.clone(), test_options(), vec![], unused_key()).await;
         ready.runtime = manifatura::Runtime::builder()
-            .runner(manifatura::actions::Actions::new(ready.durable.clone()))
+            .runner(runner(&ready))
             .store(store.clone())
             .env(ready.env.clone())
             .provider(manifatura::kit::CatalogProvider::new(provider))
@@ -2300,7 +2310,7 @@ mod tests {
                 .text("reconnected")
                 .text("disabled");
                 ready.runtime = Runtime::builder()
-                    .runner(manifatura::actions::Actions::new(ready.durable.clone()))
+                    .runner(runner(&ready))
                     .store(store.clone())
                     .env(ready.env.clone())
                     .provider(manifatura::kit::CatalogProvider::new(provider.clone()))
@@ -2735,7 +2745,7 @@ mod tests {
         let mut app = App::new(dir.clone(), &test_options(), &UiOptions::default());
         let mut ready = prepare(&dir, store.clone(), test_options(), vec![], unused_key()).await;
         ready.runtime = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(ready.durable.clone()))
+            .runner(runner(&ready))
             .store(store.clone())
             .env(ready.env.clone())
             .provider(manifatura::kit::CatalogProvider::new(
@@ -2847,7 +2857,7 @@ mod tests {
         let mut app = App::new(dir.clone(), &test_options(), &UiOptions::default());
         let mut ready = prepare(&dir, store.clone(), test_options(), vec![], unused_key()).await;
         ready.runtime = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(ready.durable.clone()))
+            .runner(runner(&ready))
             .store(store.clone())
             .env(ready.env.clone())
             .provider(manifatura::kit::CatalogProvider::new(provider.clone()))
@@ -2992,7 +3002,7 @@ mod tests {
         let mut app = App::new(dir.clone(), &test_options(), &UiOptions::default());
         let mut ready = prepare(&dir, store.clone(), test_options(), vec![], unused_key()).await;
         ready.runtime = Runtime::builder()
-            .runner(manifatura::actions::Actions::new(ready.durable.clone()))
+            .runner(runner(&ready))
             .store(store.clone())
             .env(ready.env.clone())
             .provider(manifatura::kit::CatalogProvider::new(Billed))

@@ -118,7 +118,7 @@ impl Confirm {
     }
 
     pub(super) fn resume_call(token: String, tool: String, kind: String) -> Self {
-        let detail = if kind == "durable.interrupted" {
+        let detail = if kind.ends_with("interrupted") {
             "This tool was running when rho stopped. Confirm to run it again, or cancel to skip it."
         } else {
             "This tool paused waiting for confirmation. Confirm to allow it, or cancel to skip it."
@@ -242,11 +242,8 @@ mod tests {
 
     #[test]
     fn resume_call_modal_confirms_and_cancels() {
-        let confirm = Confirm::resume_call(
-            "tok-1".into(),
-            "exec_command".into(),
-            "durable.interrupted".into(),
-        );
+        let confirm =
+            Confirm::resume_call("tok-1".into(), "exec_command".into(), "interrupted".into());
         assert!(matches!(confirm.key(key(KeyCode::Enter)), Key::Confirm));
         assert!(matches!(confirm.key(key(KeyCode::Esc)), Key::Cancel));
         let text: String = confirm

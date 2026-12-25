@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use manifatura::actions::{Actions, Approvals};
-use manifatura::durable::{Durable, Resume, Resuming, Storage};
+use manifatura::durable::{Durable, DurableActions, Recovery, Storage};
 use manifatura::kit;
 use manifatura::kit::context::{ContextFile, ContextFiles};
 use manifatura::kit::task::{Progress, Task};
@@ -374,11 +374,7 @@ pub(crate) async fn prepare(
     problems.extend(problem);
     let instructions = prompt::instructions(&base.text, &tools, &files, &skills, env.as_ref());
 
-    let durable = Durable::new(
-        journal.clone(),
-        Some(env!("CARGO_PKG_VERSION").into()),
-        on_resume,
-    );
+    let durable = durable(journal.clone());
     let media = media::MediaContext::default();
     let approvals = Approvals::new();
     let mcp_connections = crate::mcp::Connections::default();
@@ -427,15 +423,6 @@ pub(crate) async fn prepare(
         .hooks(live_skills.hooks())
         // A skill already in the context is not loaded again.
         .hooks(skills.hooks())
-        // After a restart, the calls a turn left unanswered go back through the journal.
-        .hooks(durable.hooks())
-        // Headless, a call the rules would ask about waits in the journal, answered by `rho approve` or `rho deny`;
-        // interactive, it asks you. Either way, a redirect `web_fetch` asks about is decided as a fetch of where it goes.
-        .hooks(if options.headless {
-            crate::headless::policy_hooks(policy.clone(), &durable)
-        } else {
-            policy.hooks(&approvals)
-        })
         .hooks(exec.hooks())
         // Your hooks from `[hooks]`: what they refuse is refused, what they add the model reads.
         .hooks(
@@ -453,11 +440,17 @@ pub(crate) async fn prepare(
         // Each call's cost, saved in its session as it lands.
         .hooks(crate::pricing::global().hooks());
 
+    let actions = actions(
+        policy.clone(),
+        durable.clone(),
+        &approvals,
+        options.headless,
+    );
     let runtime = Runtime::builder()
         // `run_tool` becomes a call of the tool it names before any hook sees it.
         .provider(kit::CatalogProvider::new(registry.clone()))
-        // Each call is kept in the journal: a restart replays what finished, and subagents inherit it.
-        .runner(Actions::new(durable.clone()))
+        // Subagents inherit it.
+        .runner(actions)
         .store(store.clone())
         .env(env.clone())
         .build();
@@ -506,24 +499,32 @@ pub(crate) async fn prepare(
     })
 }
 
-/// What a resumed call does: one that finished, even under an earlier rho, is replayed; one a crash left started
+/// Keeps each call in `journal`. One that finished, even under an earlier rho, is replayed; one a crash left started
 /// runs again if its tool only reads and it has started fewer than three times; anything else waits for you
-/// (`durable.interrupted`), since it may have changed something already.
-pub(crate) async fn on_resume(r: Resuming) -> Resume {
-    let call = &r.call;
-    match call.name.as_str() {
-        // What a call did under an earlier rho still holds.
-        _ if r.finished => Resume::Replay,
-        // Safe to repeat, unless it keeps bringing rho down.
-        "read" | "grep" | "glob" | "web_fetch" | "find_tools" | "skill" if r.starts < 3 => {
-            Resume::RunAgain
-        }
-        _ => Resume::Suspend {
-            kind: "durable.interrupted".into(),
-            data: serde_json::json!({
-                "call_id": call.id, "tool": call.name, "input": call.input, "starts": r.starts,
-            }),
-        },
+/// (`interrupted`), since it may have changed something already.
+pub(crate) fn durable(journal: Arc<dyn Storage>) -> Durable {
+    Durable::from(journal)
+        .version(env!("CARGO_PKG_VERSION"))
+        .recovery(
+            Recovery::new()
+                .retry(["read", "grep", "glob", "web_fetch", "find_tools", "skill"])
+                // One that keeps bringing rho down stops.
+                .max_starts(3),
+        )
+}
+
+/// How calls run: decided by `policy`, as is a redirect `web_fetch` asks about, and kept by `durable`. What the rules
+/// ask waits for you on the screen through `approvals`, or, headless, in the journal for `rho approve` or `rho deny`.
+pub(crate) fn actions(
+    policy: Policy,
+    durable: Durable,
+    approvals: &Approvals,
+    headless: bool,
+) -> Actions {
+    let actions = Actions::new().authorize(policy);
+    match headless {
+        true => actions.durable(durable),
+        false => actions.approvals(approvals).journal(durable),
     }
 }
 
