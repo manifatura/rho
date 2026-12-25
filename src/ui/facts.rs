@@ -57,7 +57,7 @@ fn tokens_per_second(calls: &[Call]) -> Option<f64> {
         output += call.output;
         ms += call.timing.total_ms.saturating_sub(first);
     }
-    (output > 0 && ms > 0).then(|| output as f64 / (ms as f64 / 1000.0))
+    (output > 0 && ms > 0).then_some(output as f64 / (ms as f64 / 1000.0))
 }
 
 /// The branch a session's log (`entries`) left off on, first entry to last: as the conversation it shows, read
