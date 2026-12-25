@@ -4,6 +4,8 @@ Changes people notice go under `## Unreleased` as they land. At release, the rel
 
 ## Unreleased
 
+- **Headless runs apply your rules to redirects.** With `rho -p`, a page that redirected `web_fetch` to another host was followed whatever your rules said, even to a host you deny. Now the rules decide it, and a redirect that would ask is refused.
+
 ## 0.1.0
 
 The first release of rho, a coding agent for your terminal. It runs every command in a sandbox, so it can get on with the work and asks only when it has to step outside.

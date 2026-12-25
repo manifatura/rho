@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use manifatura::actions::{Answer, ApprovalEvent};
-use manifatura::durable::{DurableApprovals, Gate, GateDecision, Storage};
-use manifatura::policy::{Context as PolicyContext, Effect, Policy};
+use manifatura::actions::{Authorization, Authorize};
+use manifatura::durable::{Durable, DurableApprovals, Gate, GateDecision, Storage};
+use manifatura::policy::{Context as PolicyContext, Effect, Policy, Verdict};
 use manifatura::store::JsonlStore;
-use manifatura::{Event, TurnOutcome};
+use manifatura::{Event, HookCx, Hooks, TurnOutcome};
 use serde_json::json;
 
 use crate::agent::{self, ChatOptions};
@@ -41,13 +41,7 @@ pub(crate) fn policy_gate(policy: Policy) -> Gate {
         let verdict = policy.decide(action, p_cx);
         match verdict.effect {
             Effect::Allow => GateDecision::Allow,
-            Effect::Deny => {
-                let reason = verdict
-                    .rule
-                    .map(|r| format!("denied by rule {r}"))
-                    .unwrap_or_else(|| "denied by policy".into());
-                GateDecision::Deny(reason)
-            }
+            Effect::Deny => GateDecision::Deny(denial(verdict)),
             Effect::Ask => GateDecision::Suspend {
                 kind: "approval".into(),
                 data: json!({
@@ -58,6 +52,39 @@ pub(crate) fn policy_gate(policy: Policy) -> Gate {
             },
         }
     })
+}
+
+/// The hooks deciding a headless run's actions by `policy`: tool calls through [`policy_gate`], and what a tool asks
+/// about while it runs, such as a redirect to another host, which gates don't cover. A tool can't pause halfway for
+/// `rho approve`, so what would ask there is refused.
+pub(crate) fn policy_hooks(policy: Policy, durable: &Durable) -> Hooks {
+    let gates = durable.gates([policy_gate(policy.clone())]);
+    gates.on(move |e: Authorize, cx: HookCx| {
+        let policy = policy.clone();
+        async move {
+            if e.action.is_call() {
+                return Authorization::Allow;
+            }
+            let p_cx = PolicyContext::new(cx.session_id()).agent(cx.agent_name());
+            let verdict = policy.decide(&e.action, p_cx);
+            match verdict.effect {
+                Effect::Allow => Authorization::Allow,
+                Effect::Deny => Authorization::Deny(denial(verdict)),
+                Effect::Ask => Authorization::Deny(
+                    "headless mode: it needs approval, and nobody can be asked while a tool runs"
+                        .into(),
+                ),
+            }
+        }
+    })
+}
+
+/// Why `verdict` denies.
+fn denial(verdict: Verdict) -> String {
+    verdict
+        .rule
+        .map(|r| format!("denied by rule {r}"))
+        .unwrap_or_else(|| "denied by policy".into())
 }
 
 /// Runs one headless turn and returns a process exit code (`0` on reply, `2` on suspension).
@@ -128,31 +155,6 @@ pub(crate) async fn run(
         prepared.set_mcp_status(&server.name, server.status);
     }
 
-    // Deny any non-tool interactive `hook::Authorize` requests (e.g. cross-host redirects) so
-    // headless mode never blocks waiting on a TTY modal.
-    let approvals = prepared.approvals.clone();
-    let (pending_asks, mut ask_rx) = approvals.watch();
-    for req in pending_asks {
-        approvals.answer(
-            &req.id,
-            Answer::Deny(Some(
-                "headless mode: interactive authorization unavailable".into(),
-            )),
-        );
-    }
-    let watcher = tokio::spawn(async move {
-        while let Ok(ev) = ask_rx.recv().await {
-            if let ApprovalEvent::Requested(req) = ev {
-                approvals.answer(
-                    &req.id,
-                    Answer::Deny(Some(
-                        "headless mode: interactive authorization unavailable".into(),
-                    )),
-                );
-            }
-        }
-    });
-
     let session = prepared.session();
     let session_id = prepared.id.clone();
     if !prepared.model.is_empty() {
@@ -184,7 +186,6 @@ pub(crate) async fn run(
         }
     }
     let outcome = turn.wait().await;
-    watcher.abort();
 
     match outcome? {
         TurnOutcome::Replied(reply) => {
@@ -296,7 +297,7 @@ mod tests {
 
     use super::*;
     use manifatura::actions::Actions;
-    use manifatura::durable::{Durable, MemoryStorage};
+    use manifatura::durable::MemoryStorage;
     use manifatura::{Agent, MemoryStore, Runtime, SessionId, Tool, testing::ScriptedProvider};
 
     #[tokio::test]
@@ -334,7 +335,7 @@ mod tests {
             .tool(read)
             .tool(exec)
             .hooks(durable.hooks())
-            .hooks(durable.gates([policy_gate(policy)]));
+            .hooks(policy_hooks(policy, &durable));
         let session = rt.session(&agent, SessionId::from("h-1"));
 
         let susp = session
@@ -365,5 +366,66 @@ mod tests {
         assert_eq!(reply.text, "finished");
         assert_eq!(read_runs.load(Ordering::SeqCst), 1);
         assert_eq!(exec_runs.load(Ordering::SeqCst), 1);
+    }
+
+    /// What `web_fetch` gives for a URL that redirects from 127.0.0.1 to localhost, headless under `policy`.
+    async fn fetch_redirected(policy: Policy) -> String {
+        use manifatura::Content;
+        let durable = Durable::new(
+            Arc::new(MemoryStorage::new()),
+            None,
+            crate::agent::on_resume,
+        );
+        let port = crate::agent::policy::tests::redirecting_server().await;
+        let url = format!("http://127.0.0.1:{port}/other");
+        let rt = Runtime::builder()
+            .provider(
+                ScriptedProvider::new()
+                    .call("web_fetch", json!({ "url": url }))
+                    .text("done"),
+            )
+            .model("m")
+            .runner(Actions::new(durable.clone()))
+            .build();
+        let agent = Agent::new("x")
+            .tool(crate::agent::tools::web_fetch())
+            .hooks(durable.hooks())
+            .hooks(policy_hooks(policy, &durable));
+        let session = rt.session(&agent, SessionId::new());
+        let turn = session.prompt("fetch").await.unwrap().wait().await;
+        turn.unwrap().into_reply().expect("replied");
+        session
+            .history()
+            .await
+            .unwrap()
+            .iter()
+            .flat_map(|m| m.content.clone())
+            .find_map(|c| match c {
+                Content::ToolResult { output, .. } => Some(output),
+                _ => None,
+            })
+            .expect("a result")
+    }
+
+    fn fetches() -> Policy {
+        use manifatura::policy::{Resources, Rule};
+        Policy::new()
+            .resources("web_fetch", Resources::host("url"))
+            .rule(Rule::resource("web_fetch", "127.0.0.1"), Effect::Allow)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_headless_redirect_follows_the_rules_and_is_refused_where_they_ask() {
+        use manifatura::policy::Rule;
+        let host = || Rule::resource("web_fetch", "localhost");
+
+        let denied = fetch_redirected(fetches().rule(host(), Effect::Deny)).await;
+        assert!(denied.contains("refused: denied by rule"), "{denied}");
+
+        let asks = fetch_redirected(fetches()).await;
+        assert!(asks.contains("refused: headless"), "{asks}");
+
+        let allowed = fetch_redirected(fetches().rule(host(), Effect::Allow)).await;
+        assert!(allowed.ends_with("\n\npage"), "{allowed}");
     }
 }

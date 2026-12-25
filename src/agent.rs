@@ -12,12 +12,12 @@ mod failures;
 mod guards;
 pub(crate) mod media;
 mod model_choice;
-mod policy;
+pub(crate) mod policy;
 mod prompt;
 mod sessions;
 mod skills;
 mod subagents;
-mod tools;
+pub(crate) mod tools;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -430,9 +430,9 @@ pub(crate) async fn prepare(
         // After a restart, the calls a turn left unanswered go back through the journal.
         .hooks(durable.hooks())
         // Headless, a call the rules would ask about waits in the journal, answered by `rho approve` or `rho deny`;
-        // interactive, it asks you. A redirect `web_fetch` asks about is decided as a fetch of where it goes.
+        // interactive, it asks you. Either way, a redirect `web_fetch` asks about is decided as a fetch of where it goes.
         .hooks(if options.headless {
-            durable.gates([crate::headless::policy_gate(policy.clone())])
+            crate::headless::policy_hooks(policy.clone(), &durable)
         } else {
             policy.hooks(&approvals)
         })

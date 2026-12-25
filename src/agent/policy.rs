@@ -118,7 +118,7 @@ pub(super) fn policy(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use manifatura::actions::Approvals;
     use manifatura::kit::agents::Definition;
@@ -236,7 +236,7 @@ mod tests {
     }
 
     /// A server on 127.0.0.1 where `/other` redirects to `localhost` and anything else is a page; its port.
-    async fn redirecting_server() -> u16 {
+    pub(crate) async fn redirecting_server() -> u16 {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();

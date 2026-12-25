@@ -22,7 +22,7 @@ pub(super) fn built_in(exec: &Exec, changes: &Changes) -> Vec<Tool> {
     tools
 }
 
-pub(super) fn web_fetch() -> Tool {
+pub(crate) fn web_fetch() -> Tool {
     use manifatura::tools::fetch::{FetchLimits, OtherHost, PrivateHosts, WebFetch};
     use std::time::Duration;
     WebFetch {
