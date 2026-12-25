@@ -86,6 +86,15 @@ enum Command {
     Approve {
         /// Wait token printed when a headless turn suspended (`rho waits` lists them).
         token: String,
+        /// Allow the same call for the rest of its session too.
+        #[arg(long, conflicts_with = "always")]
+        session: bool,
+        /// Always allow calls like it: save the rule `rho waits` shows for this workspace.
+        #[arg(long)]
+        always: bool,
+        /// With `--always`: save the rule in your own config instead, for every workspace.
+        #[arg(long, requires = "always")]
+        everywhere: bool,
     },
     /// Deny a pending headless tool call by wait token.
     Deny {
@@ -126,13 +135,24 @@ fn main() -> Result<()> {
             );
             headless::waits(&journal, cli.json).await
         }),
-        Some(Command::Approve { token }) => runtime.block_on(async {
+        Some(Command::Approve {
+            token,
+            session,
+            always,
+            everywhere,
+        }) => runtime.block_on(async {
             let cwd = std::env::current_dir()?;
             let journal: Arc<dyn manifatura::durable::Storage> = Arc::new(
                 manifatura::durable::FileStorage::open(paths::journal_dir(&cwd))
                     .context("opening the turn journal")?,
             );
-            headless::approve(&journal, &token).await
+            let how = match (session, always, everywhere) {
+                (_, true, true) => headless::Approve::Everywhere,
+                (_, true, false) => headless::Approve::Here,
+                (true, ..) => headless::Approve::Session,
+                _ => headless::Approve::Once,
+            };
+            headless::approve(&journal, &token, how).await
         }),
         Some(Command::Deny { token, reason }) => runtime.block_on(async {
             let cwd = std::env::current_dir()?;

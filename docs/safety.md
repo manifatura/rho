@@ -58,9 +58,9 @@ Rules come from three files, checked together, deny first: a `deny` in any of th
 
 | File | What it holds | Written by |
 | --- | --- | --- |
-| `~/.config/rho/config.toml` | Your rules, everywhere | "Always allow … everywhere" |
+| `~/.config/rho/config.toml` | Your rules, everywhere | "Always allow … everywhere", `rho approve --always --everywhere` |
 | `.rho/config.toml` | The project's rules, which you may share in the repository | You |
-| `.rho/config.local.toml` | Your own rules for this workspace; keep it out of version control | "Always allow … in this workspace" |
+| `.rho/config.local.toml` | Your own rules for this workspace; keep it out of version control | "Always allow … in this workspace", `rho approve --always` |
 
 A tool a `deny` rule refuses as a whole, with no command prefix, is never offered to the model, and `find_tools` doesn't list it. A rule such as `exec_command(git push)` hides nothing.
 
