@@ -8,6 +8,7 @@ Changes people notice go under `## Unreleased` as they land. At release, the rel
 - **An "allow for the session" holds in headless runs too.** A session you go on with in `rho -p` no longer waits for approval of what you allowed for the session on the screen.
 - **`rho -p --json` says why a call waits.** The data of a suspended outcome, and of `rho --json waits`, has `reason`, the guard, rule or justification behind the question, in place of `guard`.
 - **Resuming an empty session says so.** `rho --resume <ID> -p ""` stops with an error where there is nothing to carry on, instead of sending the model an empty conversation.
+- **Commands no longer get your secrets.** The commands rho runs get your environment except the variables whose names contain `KEY`, `SECRET`, `TOKEN`, `PASSWORD` or `CREDENTIAL`, in any case, so a command the model runs can't read your API keys. `/status` lists the ones withheld. If a build needs one, add it to `pass` under `[commands.env]`; `exclude_secrets = false` gives them all, as before.
 
 ## 0.1.0
 

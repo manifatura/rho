@@ -133,6 +133,8 @@ pub(crate) struct Prepared {
     pub(crate) env: Arc<dyn Env>,
     /// The sandbox, described.
     pub(crate) sandbox: String,
+    /// The variables commands don't get because their names look like secrets, for `/status`.
+    pub(crate) withheld: Vec<String>,
     /// The MCP servers in the config, and where each stands.
     pub(crate) servers: Vec<crate::mcp::Server>,
     /// Your hooks, as `/hooks` lists them.
@@ -268,7 +270,10 @@ pub(crate) async fn prepare(
         .effort
         .or_else(|| recorded_effort.map_or(options.default_effort, Option::from));
 
-    let local = options.command_env.apply(Local::new(&cwd)?);
+    let withheld = options
+        .command_env
+        .withheld(std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()));
+    let local = options.command_env.apply(Local::new(&cwd)?, &withheld);
     let env: Arc<dyn Env> = if options.no_sandbox {
         Arc::new(local)
     } else {
@@ -480,6 +485,7 @@ pub(crate) async fn prepare(
         media,
         env,
         sandbox,
+        withheld,
         servers,
         hooks: hooks_listed,
         mcp_connections,

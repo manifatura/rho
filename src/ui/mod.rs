@@ -2030,6 +2030,15 @@ impl App {
             }
             rows.push(("session".into(), ready.id.to_string()));
             rows.push(("sandbox".into(), ready.sandbox.clone()));
+            if !ready.withheld.is_empty() {
+                rows.push((
+                    "withheld".into(),
+                    format!(
+                        "{} (not given to commands; [commands.env] pass brings one back)",
+                        ready.withheld.join(", ")
+                    ),
+                ));
+            }
             if let Some(path) = &ready.base.file {
                 rows.push((
                     "system".into(),

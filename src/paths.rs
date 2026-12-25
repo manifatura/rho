@@ -154,10 +154,21 @@ pub(crate) struct CommandEnv {
     /// Variables commands never get, by name or pattern (`*_API_KEY`).
     #[serde(default)]
     pub(crate) exclude: Vec<String>,
+    /// Leave out the variables whose names look like secrets ([`SECRET_WORDS`]), unless `pass` names them.
+    /// On by default.
+    #[serde(default = "yes")]
+    pub(crate) exclude_secrets: bool,
 }
+
+/// What a variable's name holds, case aside, for [`CommandEnv::exclude_secrets`] to leave it out.
+pub(crate) const SECRET_WORDS: &[&str] = &["KEY", "SECRET", "TOKEN", "PASSWORD", "CREDENTIAL"];
 
 fn inherit_all() -> manifatura::tools::Inherit {
     manifatura::tools::Inherit::All
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for CommandEnv {
@@ -166,19 +177,66 @@ impl Default for CommandEnv {
             inherit: inherit_all(),
             pass: Vec::new(),
             exclude: Vec::new(),
+            exclude_secrets: true,
         }
     }
 }
 
 impl CommandEnv {
-    /// `local`, passing commands what this asks for.
-    pub(crate) fn apply(&self, local: manifatura::tools::Local) -> manifatura::tools::Local {
+    /// `local`, passing commands what this asks for, less `withheld` ([`CommandEnv::withheld`]).
+    pub(crate) fn apply(
+        &self,
+        local: manifatura::tools::Local,
+        withheld: &[String],
+    ) -> manifatura::tools::Local {
         let local = local.inherit_env(self.inherit);
         let local = self.pass.iter().fold(local, |l, p| l.pass_env(p.clone()));
         self.exclude
             .iter()
+            .chain(withheld)
             .fold(local, |l, p| l.exclude_env(p.clone()))
     }
+
+    /// Of the variables named in `names`, those commands would inherit but don't get because their names look
+    /// like secrets: in order, without repeats. `pass` brings one back by naming it.
+    pub(crate) fn withheld(&self, names: impl IntoIterator<Item = String>) -> Vec<String> {
+        if !self.exclude_secrets || self.inherit != manifatura::tools::Inherit::All {
+            return Vec::new();
+        }
+        let mut withheld: Vec<String> = names
+            .into_iter()
+            .filter(|name| {
+                let upper = name.to_ascii_uppercase();
+                SECRET_WORDS.iter().any(|word| upper.contains(word))
+                    && !self.pass.iter().any(|p| glob(p, name))
+                    // A `*` in a name would read as a pattern; such a name stays as it was.
+                    && !name.contains('*')
+            })
+            .collect();
+        withheld.sort();
+        withheld.dedup();
+        withheld
+    }
+}
+
+/// Whether `name` matches `pattern`, where `*` matches any run of characters, as `pass` and `exclude` read them.
+fn glob(pattern: &str, name: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let Some(rest) = name.strip_prefix(parts.next().unwrap_or_default()) else {
+        return false;
+    };
+    let mut parts: Vec<&str> = parts.collect();
+    let Some(last) = parts.pop() else {
+        return rest.is_empty();
+    };
+    let mut rest = rest;
+    for part in parts {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    rest.ends_with(last)
 }
 
 /// Another agent whose folders rho also reads.
@@ -579,6 +637,76 @@ args = ["-y", "server-filesystem"]
         assert_eq!(set.commands.env.exclude, ["*_API_KEY"]);
         assert!(toml::from_str::<Config>("[commands.env]\ninherit = \"some\"\n").is_err());
         assert!(toml::from_str::<Config>("[commands.env]\nbogus = 1\n").is_err());
+    }
+
+    fn names(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    #[test]
+    fn commands_dont_get_variables_named_like_secrets() {
+        let env = names(&[
+            "PATH",
+            "HF_TOKEN",
+            "OPENROUTER_API_KEY",
+            "AWS_SECRET_ACCESS_KEY",
+            "PGPASSWORD",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "github_token",
+            "SSH_AUTH_SOCK",
+            "GEM_HOME",
+            "HF_TOKEN",
+        ]);
+        let default: Config = toml::from_str("").unwrap();
+        assert!(default.commands.env.exclude_secrets);
+        assert_eq!(
+            default.commands.env.withheld(env.clone()),
+            [
+                "AWS_SECRET_ACCESS_KEY",
+                "GOOGLE_APPLICATION_CREDENTIALS",
+                "HF_TOKEN",
+                "OPENROUTER_API_KEY",
+                "PGPASSWORD",
+                "github_token",
+            ],
+            "case aside, sorted, once each; the rest inherited"
+        );
+
+        let passed: Config =
+            toml::from_str("[commands.env]\npass = [\"HF_TOKEN\", \"*_CREDENTIALS\"]\n").unwrap();
+        assert_eq!(
+            passed.commands.env.withheld(env.clone()),
+            [
+                "AWS_SECRET_ACCESS_KEY",
+                "OPENROUTER_API_KEY",
+                "PGPASSWORD",
+                "github_token"
+            ],
+            "`pass` brings a variable back, by name or pattern"
+        );
+
+        let off: Config = toml::from_str("[commands.env]\nexclude_secrets = false\n").unwrap();
+        assert!(off.commands.env.withheld(env.clone()).is_empty());
+
+        let core: Config = toml::from_str("[commands.env]\ninherit = \"core\"\n").unwrap();
+        assert!(
+            core.commands.env.withheld(env).is_empty(),
+            "`core` inherits no secret to withhold"
+        );
+    }
+
+    #[test]
+    fn a_pattern_matches_as_pass_and_exclude_read_it() {
+        assert!(glob("UV_INDEX_*", "UV_INDEX_URL"));
+        assert!(glob("*_API_KEY", "OPENAI_API_KEY"));
+        assert!(glob("A*B*C", "AxxBxxC"));
+        assert!(glob("HF_TOKEN", "HF_TOKEN"));
+        assert!(!glob("HF_TOKEN", "HF_TOKENS"));
+        assert!(!glob("*_API_KEY", "OPENAI_API_KEYS"));
+        assert!(
+            !glob("hf_token", "HF_TOKEN"),
+            "case counts, as in manifatura"
+        );
     }
 
     #[test]
