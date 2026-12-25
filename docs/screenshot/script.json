@@ -1,0 +1,83 @@
+[
+    {
+        "deltas": [
+            {
+                "content": "The test expects `2h` to be 7,200 seconds. I'll read the parser and look for the unit table."
+            },
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "read",
+                            "arguments": "{\"path\": \"src/lib.rs\"}"
+                        }
+                    }
+                ]
+            },
+            {
+                "tool_calls": [
+                    {
+                        "index": 1,
+                        "id": "call_2",
+                        "type": "function",
+                        "function": {
+                            "name": "grep",
+                            "arguments": "{\"pattern\": \"n \\\\* 60\"}"
+                        }
+                    }
+                ]
+            }
+        ],
+        "finish": "tool_calls"
+    },
+    {
+        "deltas": [
+            {
+                "content": "Hours are multiplied by 60, the same as minutes, so `2h` comes out as 120 seconds."
+            },
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "call_3",
+                        "type": "function",
+                        "function": {
+                            "name": "apply_patch",
+                            "arguments": "{\"input\": \"*** Begin Patch\\n*** Update File: src/lib.rs\\n@@\\n         \\\"s\\\" => n,\\n         \\\"m\\\" => n * 60,\\n-        \\\"h\\\" => n * 60,\\n+        \\\"h\\\" => n * 60 * 60,\\n         _ => return None,\\n*** End Patch\"}"
+                        }
+                    }
+                ]
+            }
+        ],
+        "finish": "tool_calls"
+    },
+    {
+        "deltas": [
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "call_4",
+                        "type": "function",
+                        "function": {
+                            "name": "exec_command",
+                            "arguments": "{\"cmd\": \"cargo test\"}"
+                        }
+                    }
+                ]
+            }
+        ],
+        "finish": "tool_calls"
+    },
+    {
+        "deltas": [
+            {
+                "content": "Fixed. `parse_duration` multiplied hours by 60, like minutes, so `2h` parsed as two minutes. It now multiplies them by 3,600, and `cargo test` passes."
+            }
+        ],
+        "finish": "stop"
+    }
+]
