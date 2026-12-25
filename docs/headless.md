@@ -1,0 +1,59 @@
+# Headless runs
+
+`rho -p` runs one turn without the screen and prints the reply, for scripts, CI jobs and other programs. When a call needs approval, the run stops and exits, and you approve or deny it later from the shell; the turn then carries on from where it stopped.
+
+```sh
+rho -p "why does cargo test fail?"           # one turn; the reply on stdout
+git diff | rho -p -                          # the prompt from stdin
+rho -p "describe this" --attach shot.png     # with an image, PDF or audio file, or a URL
+rho -p "fix the lint errors" --json          # events as JSON lines, then an outcome
+```
+
+| Option | What it does |
+| --- | --- |
+| `-p <PROMPT>` | Runs one turn; `-` reads the prompt from stdin |
+| `--json` | Prints the turn's events as JSON lines, then an outcome object |
+| `--attach <PATH_OR_URL>` | Attaches an image, PDF or audio file, or a URL; repeat it for more |
+| `--auto` | Auto mode for this run: no approvals but the guards and your `ask` rules |
+| `--no-sandbox` | Runs commands without rho's sandbox. Only inside an isolated container |
+| `--model`, `--effort` | The model and effort for this run |
+| `--continue`, `--resume <ID>` | Continue a session instead of starting one |
+
+A headless run uses your connections, config, rules, MCP servers and hooks, as rho on the screen does. With no `model` in the config, it uses the first one the connected providers list.
+
+## Approvals
+
+What would ask on the screen suspends a headless run: the reply so far is printed, the call waits, and rho exits with code 2, saying how to go on:
+
+```text
+Suspended (approval) waiting on `exec_command`.
+  Approve: rho approve 874c6c973862b9b7
+  Deny:    rho deny 874c6c973862b9b7
+  Resume:  rho --resume 01a2aa9c4951-7f60ea10 -p ""
+```
+
+| Command | What it does |
+| --- | --- |
+| `rho waits` | Lists the calls waiting in this folder: token, session, tool; `rho --json waits` for JSON, with each call's input |
+| `rho approve <TOKEN>` | Approves the call |
+| `rho deny <TOKEN> [--reason <REASON>]` | Denies it; the reason is shown to the model |
+| `rho --resume <ID> -p ""` | Carries the turn on, running or skipping the call |
+
+Other questions that need a person, such as following a redirect to another host, are denied in a headless run.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The turn finished |
+| 2 | The turn is waiting on an approval |
+| 1 | Something went wrong, such as no provider connected; the error is on stderr |
+
+## JSON output
+
+With `--json`, each event of the turn is a line of JSON as it happens, and the last line is the outcome:
+
+```json
+{"type": "outcome", "status": "completed", "session": "01a2…", "turn": 1, "text": "…", "usage": {…}}
+{"type": "outcome", "status": "suspended", "session": "01a2…", "turn": 1, "kind": "approval", "data": {"token": "…", "tool": "exec_command", …}, "usage": {…}}
+```
