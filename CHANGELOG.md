@@ -1,0 +1,17 @@
+# Changelog
+
+Changes people notice go under `## Unreleased` as they land. At release, the release pull request sets `version` in `Cargo.toml` and turns `## Unreleased` into `## <version>`; pushing the `v<version>` tag publishes it, and the section becomes the GitHub release's notes.
+
+## Unreleased
+
+## 0.1.0
+
+The first release of rho, a coding agent for your terminal. It runs every command in a sandbox, so it can get on with the work and asks only when it has to step outside.
+
+- **Sandbox first.** Commands run in Seatbelt on macOS or bubblewrap on Linux: they write only in your workspace, never to `.git`, and reach nothing beyond localhost. rho asks before leaving the sandbox, and always before calls that are hard to undo.
+- **Any model.** Your ChatGPT plan, OpenAI, Anthropic, OpenRouter, Google Gemini and Vertex AI, or a local model on llama.cpp or any OpenAI-compatible server. Switch models mid-session.
+- **Rewind and fork.** Go back to before any message, the code, the conversation or both, or start a new session from an earlier point.
+- **Yours to extend.** Subagents, skills, MCP servers and hooks, all configured in plain files.
+- **Scriptable.** `rho -p` runs a turn without the screen, and a call that needs approval waits for you to approve it from the shell.
+
+On Linux, the sandbox needs bubblewrap (`sudo apt install bubblewrap`).

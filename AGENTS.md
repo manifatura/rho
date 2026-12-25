@@ -8,6 +8,10 @@ rho is a terminal coding agent built on [manifatura](https://github.com/manifatu
 - App data rides on sessions as custom records, not new fields on tools or messages.
 - What rho does and how it is configured is in `docs/`, one page a topic; `README.md` is the front page and links to them. A change people notice updates its page.
 
+## Releases
+
+A change people notice gets an entry under `## Unreleased` in `CHANGELOG.md`. A release is a pull request that sets `version` in `Cargo.toml` and turns `## Unreleased` into `## <version>`; after it merges, the `v<version>` tag publishes the binaries (dist, `.github/workflows/release.yml`) with that section as the notes. `dist plan` shows what a release would build.
+
 ## Checks
 
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` before a change is done.
