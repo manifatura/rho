@@ -8,7 +8,8 @@ Every command rho runs is sandboxed: Seatbelt on macOS, bubblewrap on Linux (ins
 
 - writes only in the workspace, the scratch directory and `/tmp`;
 - never writes to `.git`, `.agents` or `.rho`;
-- has no network beyond localhost.
+- has no network beyond localhost;
+- gets your environment except the variables named like secrets, such as `OPENAI_API_KEY` ([the commands' environment](configuration.md#the-commands-environment)).
 
 rho's own writes, such as patches, follow the same rules. MCP servers that rho starts run in the sandbox too ([MCP](mcp.md#sandboxing-a-server)).
 

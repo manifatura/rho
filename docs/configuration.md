@@ -30,8 +30,7 @@ output = "64KiB"
 on_failure = "block"
 
 [commands.env]            # which of your variables the agent's commands get (below)
-inherit = "all"
-exclude = ["*_API_KEY"]
+pass = ["NPM_TOKEN"]      # one that looks like a secret, given to commands anyway
 ```
 
 An unknown key is an error, so a typo is reported rather than ignored.
@@ -51,11 +50,16 @@ See [rules](safety.md#rules) for how the three files combine.
 
 `[commands.env]` decides which of your environment variables the agent's commands get, in or out of the sandbox. The model can read any variable a command gets, so these are yours to share.
 
+By default commands get your whole environment except the variables whose names look like secrets: any name containing `KEY`, `SECRET`, `TOKEN`, `PASSWORD` or `CREDENTIAL`, in any case, such as `OPENAI_API_KEY`, `GITHUB_TOKEN` or `GOOGLE_APPLICATION_CREDENTIALS`. `/status` lists the ones withheld, by name. When a command needs one, name it in `pass`.
+
 | Key | Meaning |
 | --- | --- |
 | `inherit` | `"all"` (the default): your whole environment; `"core"`: `PATH HOME USER LANG LC_ALL TERM`; `"none"` |
-| `pass` | More variables, beyond what is inherited: names, or patterns such as `UV_INDEX_*` |
-| `exclude` | Variables commands never get, by name or pattern, such as `*_API_KEY` |
+| `exclude_secrets` | `true` (the default) withholds the variables named like secrets; `false` gives them too |
+| `pass` | More variables: names, or patterns such as `UV_INDEX_*`. A variable named like a secret comes through when `pass` names it |
+| `exclude` | Variables commands never get, by name or pattern; it beats `pass` |
+
+A name that doesn't look like a secret still gets through: `exclude` it, or use `inherit = "core"` and `pass` what your tools need.
 
 ## Instructions
 
