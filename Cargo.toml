@@ -39,3 +39,12 @@ unicode-width = "0.2"
 
 [dev-dependencies]
 manifatura = { version = "0.13.0", features = ["testing"] }
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
+
+# rho is not on crates.io, but its binaries are released on GitHub (dist-workspace.toml).
+[package.metadata.dist]
+dist = true
