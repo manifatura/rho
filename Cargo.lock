@@ -651,7 +651,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1607,9 +1607,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-actions"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "582083ff8712eaed013f52969c57d084d85388bdbf922cdc312ab12fb4ffcc91"
+checksum = "e95c4b78a7b4b3c058cab26421f2b423eb3e4b6e59070374a20d4bec2de8991f"
 dependencies = [
  "async-trait",
  "manifatura-core",
@@ -1639,9 +1639,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-core"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70b6c3bf1d3c1d2a6f37819f39649b95fa632a5f80c8061cb54f0dd24c1777cd"
+checksum = "a7478b8ab2cacfe431a30be2306e8f6652c8fb3292ae5aef3bf3f80f0403e7fe"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -1653,9 +1653,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-durable"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91d963782a6659cea07b7b8830636c4646dd7b1ed1f49d8a192debb8bef190bc"
+checksum = "ee275871190eb01589af24705f64508843b603fba52087dcb468d01559e83d0f"
 dependencies = [
  "async-trait",
  "manifatura-actions",
@@ -2438,7 +2438,7 @@ dependencies = [
 
 [[package]]
 name = "rho"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2535,7 +2535,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2592,7 +2592,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3791,7 +3791,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

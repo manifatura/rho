@@ -44,7 +44,7 @@ Suspended (approval) waiting on `exec_command`.
 | `rho deny <TOKEN> [--reason <REASON>]` | Denies it; the reason is shown to the model |
 | `rho --resume <ID> -p ""` | Carries the turn on, running or skipping the call |
 
-The rule is saved when the turn carries on. If your rules changed in the meantime and no longer offer that rule, only the call is allowed. Some calls can't go that far: a [guard](safety.md#guards) offers no rule, and a command that leaves the sandbox can be saved only `--everywhere`. Then `rho approve` says so, and the call keeps waiting.
+The rule is saved when the turn carries on. If your rules changed in the meantime and now ask something else about the call, it waits again for that. Some calls can't go that far: a [guard](safety.md#guards) offers no rule, and a command that leaves the sandbox can be saved only `--everywhere`. Then `rho approve` says so, and the call keeps waiting.
 
 A call you approved here isn't asked about again if you go on with the session on the screen.
 
