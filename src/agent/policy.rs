@@ -44,8 +44,8 @@ impl AutoMode {
 
 /// Where "always allow" may keep a rule: the first is the workspace's `.rho/config.local.toml`,
 /// the second your `config.toml`.
-const REMEMBER_HERE: &str = "in this workspace";
-const REMEMBER_EVERYWHERE: &str = "everywhere";
+pub(crate) const REMEMBER_HERE: &str = "in this workspace";
+pub(crate) const REMEMBER_EVERYWHERE: &str = "everywhere";
 
 /// What asks and what may run: rho's guards, your rules, the workspace's (whose grants wait for trust, and which
 /// never let a command out of the sandbox), then rho's defaults, which auto mode turns to allow.
@@ -416,6 +416,179 @@ pub(crate) mod tests {
             "trusted, the project still cannot let a command out of the sandbox"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Two calls of `tool` with `inputs`, headless in a folder of its own, each process loading the rules afresh.
+    struct Headless {
+        dir: std::path::PathBuf,
+        provider: manifatura::testing::ScriptedProvider,
+        store: Arc<manifatura::MemoryStore>,
+        journal: Arc<dyn manifatura::durable::Storage>,
+        tool: Tool,
+        runs: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Headless {
+        fn new(tool: &str, inputs: [serde_json::Value; 2]) -> Self {
+            let dir = std::env::temp_dir().join(manifatura::new_id());
+            std::fs::create_dir_all(&dir).unwrap();
+            let [first, second] = inputs;
+            let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let r = runs.clone();
+            let provider = manifatura::testing::ScriptedProvider::new()
+                .call(tool, first)
+                .call(tool, second)
+                .text("done");
+            let mut made =
+                Tool::new(tool, "A tool.").run_json(json!({"type": "object"}), move |_, _| {
+                    r.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    async { Ok("ran") }
+                });
+            if let Some((server, name)) = tool.split_once("__") {
+                made = made.with_remote_origin(server, name);
+            }
+            Self {
+                provider,
+                store: Arc::default(),
+                journal: Arc::new(manifatura::durable::MemoryStorage::new()),
+                tool: made,
+                runs,
+                dir,
+            }
+        }
+
+        /// The allow rules saved in `file`.
+        fn saved(&self, file: &str) -> Vec<String> {
+            let path = self.dir.join(file);
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            let config: toml::Table = text.parse().unwrap();
+            let allow = config.get("rules").and_then(|r| r.get("allow"));
+            allow.map_or_else(Vec::new, |a| a.clone().try_into().unwrap())
+        }
+
+        /// A process of its own: prompts or resumes, and gives the token of the call that waits, if one does.
+        async fn process(&self, prompt: Option<&str>) -> Option<String> {
+            let user = Rules {
+                allow: self.saved("config.toml"),
+                ..Rules::default()
+            };
+            let workspace =
+                crate::trust::WorkspaceRules::load(&self.dir, &self.dir, Rules::default()).unwrap();
+            let policy = policy(
+                &user,
+                &workspace,
+                &[],
+                &self.dir.join("config.toml"),
+                &self.dir,
+                &Exec::new(),
+                &AutoMode::default(),
+                &mut Vec::new(),
+            )
+            .unwrap();
+            let durable = crate::agent::durable(self.journal.clone());
+            let rt = Runtime::builder()
+                .provider(self.provider.clone())
+                .store(self.store.clone())
+                .runner(crate::agent::actions(
+                    policy,
+                    durable,
+                    &Approvals::new(),
+                    true,
+                ))
+                .build();
+            let agent = Agent::new("x").name(AGENT_NAME).tool(&self.tool);
+            let session = rt.session(&agent, SessionId::from("s"));
+            let turn = match prompt {
+                Some(text) => session.prompt(text).await.unwrap(),
+                None => session.resume().await.unwrap(),
+            };
+            let wait = turn.wait().await.unwrap().into_suspended()?;
+            Some(wait.data["token"].as_str().unwrap().to_owned())
+        }
+
+        async fn approve(&self, token: &str, how: crate::headless::Approve) -> Result<()> {
+            crate::headless::approve(&self.journal, token, how).await
+        }
+
+        fn runs(&self) -> usize {
+            self.runs.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl Drop for Headless {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[tokio::test]
+    async fn approving_headless_reaches_as_far_as_you_say() {
+        use crate::headless::Approve;
+        let calls = || [json!({"id": 1}), json!({"id": 2})];
+        let rule = "mcp__exa__crawl";
+
+        // Once: the second call waits too.
+        let h = Headless::new("exa__crawl", calls());
+        let token = h.process(Some("go")).await.unwrap();
+        h.approve(&token, Approve::Once).await.unwrap();
+        assert!(h.process(None).await.is_some());
+        assert_eq!(h.runs(), 1);
+
+        // For the session, or as a rule in either file: it doesn't.
+        for (how, here, everywhere) in [
+            (Approve::Session, vec![], vec![]),
+            (Approve::Here, vec![rule.to_owned()], vec![]),
+            (Approve::Everywhere, vec![], vec![rule.to_owned()]),
+        ] {
+            let h = Headless::new("exa__crawl", calls());
+            let token = h.process(Some("go")).await.unwrap();
+            h.approve(&token, how).await.unwrap();
+            assert!(h.saved(paths::LOCAL_CONFIG).is_empty(), "{how:?}: not yet");
+            assert_eq!(h.process(None).await, None, "{how:?}");
+            assert_eq!(h.runs(), 2, "{how:?}");
+            assert_eq!(h.saved(paths::LOCAL_CONFIG), here, "{how:?}");
+            assert_eq!(h.saved("config.toml"), everywhere, "{how:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_approval_that_cannot_reach_that_far_leaves_the_call_waiting() {
+        use crate::headless::Approve;
+        let escalated = |cmd: &str| json!({"cmd": cmd, "sandbox_permissions": "require_escalated", "justification": "x"});
+
+        // Out of the sandbox: only your own config can allow it.
+        let h = Headless::new(
+            "exec_command",
+            [
+                escalated("az account show"),
+                escalated("az account show --all"),
+            ],
+        );
+        let token = h.process(Some("go")).await.unwrap();
+        let refused = h.approve(&token, Approve::Here).await.unwrap_err();
+        let refused = refused.to_string();
+        assert!(refused.contains("--always --everywhere"), "{refused}");
+        assert_eq!(h.process(None).await.as_ref(), Some(&token), "still waits");
+        h.approve(&token, Approve::Everywhere).await.unwrap();
+        assert_eq!(h.process(None).await, None);
+        assert_eq!(h.runs(), 2);
+        assert_eq!(h.saved("config.toml"), ["exec_command(az)"]);
+
+        // A guard offers no rule.
+        let h = Headless::new(
+            "exec_command",
+            [json!({"cmd": "rm -rf target"}), json!({"cmd": "ls"})],
+        );
+        let token = h.process(Some("go")).await.unwrap();
+        for how in [Approve::Here, Approve::Everywhere] {
+            let refused = h.approve(&token, how).await.unwrap_err().to_string();
+            assert!(refused.contains("offers no rule"), "{refused}");
+        }
+        h.approve(&token, Approve::Once).await.unwrap();
+        assert_eq!(h.process(None).await, None);
+
+        let unknown = h.approve("nope", Approve::Once).await.unwrap_err();
+        assert!(unknown.to_string().contains("rho waits"), "{unknown}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

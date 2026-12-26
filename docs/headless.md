@@ -28,16 +28,25 @@ What would ask on the screen suspends a headless run: the reply so far is printe
 ```text
 Suspended (approval) waiting on `exec_command`.
   Approve: rho approve 874c6c973862b9b7
+  Always:  rho approve 874c6c973862b9b7 --always --everywhere
+           saves exec_command(git commit)
   Deny:    rho deny 874c6c973862b9b7
   Resume:  rho --resume 01a2aa9c4951-7f60ea10 -p ""
 ```
 
 | Command | What it does |
 | --- | --- |
-| `rho waits` | Lists the calls waiting in this folder: token, session, tool; `rho --json waits` for JSON, with each call's input |
+| `rho waits` | Lists the calls waiting in this folder: token, session, tool, and the rule `--always` would save; `rho --json waits` for JSON, with each call's input |
 | `rho approve <TOKEN>` | Approves the call |
+| `rho approve <TOKEN> --session` | Also allows the same call for the rest of the session |
+| `rho approve <TOKEN> --always` | Also saves the rule it shows for this workspace, in `.rho/config.local.toml` |
+| `rho approve <TOKEN> --always --everywhere` | Saves the rule in your own `config.toml` instead, for every workspace |
 | `rho deny <TOKEN> [--reason <REASON>]` | Denies it; the reason is shown to the model |
 | `rho --resume <ID> -p ""` | Carries the turn on, running or skipping the call |
+
+The rule is saved when the turn carries on. If your rules changed in the meantime and no longer offer that rule, only the call is allowed. Some calls can't go that far: a [guard](safety.md#guards) offers no rule, and a command that leaves the sandbox can be saved only `--everywhere`. Then `rho approve` says so, and the call keeps waiting.
+
+A call you approved here isn't asked about again if you go on with the session on the screen.
 
 A redirect to another host follows your rules, as a fetch of that host. Where they would ask, a headless run refuses it: a call can't wait for you halfway.
 

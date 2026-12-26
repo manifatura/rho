@@ -5,12 +5,13 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use manifatura::durable::{DurableApprovals, Storage};
 use manifatura::store::JsonlStore;
 use manifatura::{Event, TurnOutcome};
-use serde_json::json;
+use serde_json::{Value, json};
 
+use crate::agent::policy::{REMEMBER_EVERYWHERE, REMEMBER_HERE};
 use crate::agent::{self, ChatOptions};
 use crate::mcp::{self, Status};
 use crate::provider::Connections;
@@ -175,6 +176,10 @@ pub(crate) async fn run(
                 let tool = s.data["tool"].as_str().unwrap_or("tool");
                 eprintln!("Suspended ({}) waiting on `{tool}`.", s.kind);
                 eprintln!("  Approve: rho approve {token}");
+                if let Some(offer) = Offer::of(&s.data["data"]) {
+                    eprintln!("  Always:  rho approve {token} {}", offer.flags());
+                    eprintln!("           saves {}", offer.rules);
+                }
                 eprintln!("  Deny:    rho deny {token}");
                 eprintln!("  Resume:  rho --resume {} -p \"\"", session_id.as_str());
             }
@@ -204,16 +209,101 @@ pub(crate) async fn waits(journal: &Arc<dyn Storage>, json_out: bool) -> Result<
             w.tool,
             w.kind
         );
+        if let Some(offer) = Offer::of(&w.data) {
+            println!("  {} saves {}", offer.flags(), offer.rules);
+        }
     }
     Ok(())
 }
 
-/// Approves a suspended durable wait `token` in `journal`.
-pub(crate) async fn approve(journal: &Arc<dyn Storage>, token: &str) -> Result<()> {
+/// The rules a waiting call offers to always allow calls like it, and where they may be saved.
+struct Offer {
+    rules: String,
+    here: bool,
+    everywhere: bool,
+}
+
+impl Offer {
+    /// What the rules said of the call when it began to wait; `None` when they offer nothing to remember, as a guard.
+    fn of(data: &Value) -> Option<Self> {
+        let texts = |field: &str| -> Vec<&str> {
+            let list = data[field].as_array().into_iter().flatten();
+            list.filter_map(Value::as_str).collect()
+        };
+        let (rules, places) = (texts("grants"), texts("places"));
+        let offer = Self {
+            rules: rules.join(", "),
+            here: places.contains(&REMEMBER_HERE),
+            everywhere: places.contains(&REMEMBER_EVERYWHERE),
+        };
+        (!rules.is_empty() && (offer.here || offer.everywhere)).then_some(offer)
+    }
+
+    /// The narrowest way to take it.
+    fn flags(&self) -> &'static str {
+        match self.here {
+            true => "--always",
+            false => "--always --everywhere",
+        }
+    }
+}
+
+/// How far an approval reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Approve {
+    /// The call.
+    Once,
+    /// The same call, for the rest of its session.
+    Session,
+    /// Calls the rule it offers allows, in this workspace.
+    Here,
+    /// Those calls, in every workspace.
+    Everywhere,
+}
+
+/// Approves a suspended durable wait `token` in `journal`, as far as `how` says. One that can't reach that far is left
+/// waiting, with the reason: an answer never means more or less than you asked for.
+pub(crate) async fn approve(journal: &Arc<dyn Storage>, token: &str, how: Approve) -> Result<()> {
     let approvals = DurableApprovals::new(journal.clone());
-    let wait = approvals.allow(token).await?;
+    let Some(wait) = approvals.find(token).await? else {
+        bail!("no call waits with token `{token}`; `rho waits` lists them");
+    };
+    let offer = Offer::of(&wait.data);
+    let and = match how {
+        Approve::Once => {
+            approvals.allow(token).await?;
+            String::new()
+        }
+        Approve::Session => {
+            ensure!(
+                wait.data["scope"].is_string(),
+                "this call can only be approved once: `rho approve {token}`"
+            );
+            approvals.allow_always(token).await?;
+            ", and the same call for the rest of the session".into()
+        }
+        Approve::Here | Approve::Everywhere => {
+            let Some(offer) = offer else {
+                bail!(
+                    "this call offers no rule to save; approve it once with `rho approve {token}`"
+                );
+            };
+            let (place, offered) = match how {
+                Approve::Here => (REMEMBER_HERE, offer.here),
+                _ => (REMEMBER_EVERYWHERE, offer.everywhere),
+            };
+            ensure!(
+                offered,
+                "the rule {} can't be saved {place}; `rho approve {token} {}` can save it",
+                offer.rules,
+                offer.flags()
+            );
+            approvals.allow_and_remember_in(token, place).await?;
+            format!("; resuming saves {} {place}", offer.rules)
+        }
+    };
     println!(
-        "Approved `{}` for session {}. Resume with:\n  rho --resume {} -p \"\"",
+        "Approved `{}` for session {}{and}. Resume with:\n  rho --resume {} -p \"\"",
         wait.tool,
         wait.session.as_str(),
         wait.session.as_str()
@@ -297,7 +387,7 @@ mod tests {
         assert_eq!(exec_runs.load(Ordering::SeqCst), 0);
 
         let token = susp.data["token"].as_str().unwrap();
-        approve(&journal, token).await.unwrap();
+        approve(&journal, token, Approve::Once).await.unwrap();
 
         let reply = session
             .resume()

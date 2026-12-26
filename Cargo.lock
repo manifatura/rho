@@ -651,7 +651,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1607,9 +1607,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-actions"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "726d487229d32306fc5ad011d0401e7e6bafab6de7e2c00775cd04a718fe83e5"
+checksum = "582083ff8712eaed013f52969c57d084d85388bdbf922cdc312ab12fb4ffcc91"
 dependencies = [
  "async-trait",
  "manifatura-core",
@@ -1653,9 +1653,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-durable"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c200fdea78cd75f0187bf16a3afa0c9c21e1b74507ce716b89579aba8bf2d11"
+checksum = "91d963782a6659cea07b7b8830636c4646dd7b1ed1f49d8a192debb8bef190bc"
 dependencies = [
  "async-trait",
  "manifatura-actions",
@@ -2535,7 +2535,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2592,7 +2592,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3791,7 +3791,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

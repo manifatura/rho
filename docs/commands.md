@@ -40,7 +40,7 @@ Every command rho has, in the composer and in the shell. In rho, `/` on an empty
 | `rho --model <model>`, `--effort <effort>` | The model and effort for this run, without saving them |
 | `rho --logs` | Keeps a log, behind a button on the screen |
 | `rho -p <prompt>` | Runs one turn without the screen ([headless](headless.md)) |
-| `rho waits`, `approve <token>`, `deny <token>` | The calls a headless run is waiting on ([headless](headless.md#approvals)) |
+| `rho waits`, `approve <token> [--session \| --always [--everywhere]]`, `deny <token>` | The calls a headless run is waiting on ([headless](headless.md#approvals)) |
 | `rho auth login`, `logout`, `status` | Connect providers, disconnect them all, or show what is connected ([providers](providers.md#from-the-shell)) |
 | `rho models` | Lists the models of every connected provider |
 | `rho mcp add`, `list`, `get`, `login`, `logout`, `enable`, `disable`, `remove` | Manage MCP servers ([MCP](mcp.md#adding-a-server)) |
