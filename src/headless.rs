@@ -539,4 +539,48 @@ mod tests {
         assert!(stopped.to_string().contains("no_history"), "{stopped}");
         assert!(provider.requests().is_empty());
     }
+
+    /// A rule added while a call waits asks for itself: approving the call before it covers what was shown then.
+    #[tokio::test]
+    async fn a_rule_added_while_a_call_waits_is_asked_about() {
+        let journal: Arc<dyn Storage> = Arc::new(MemoryStorage::new());
+        let store = Arc::new(MemoryStore::new());
+        let provider = ScriptedProvider::new()
+            .call("deploy", json!({}))
+            .text("done");
+        let agent = Agent::new("x").tool(
+            Tool::new("deploy", "Deploys.")
+                .run_json(json!({"type": "object"}), |_, _| async { Ok("ran") }),
+        );
+        let session = |policy: Policy| {
+            let durable = crate::agent::durable(journal.clone());
+            let rt = Runtime::builder()
+                .provider(provider.clone())
+                .store(store.clone())
+                .model("m")
+                .runner(crate::agent::actions(
+                    policy,
+                    durable,
+                    &Approvals::new(),
+                    true,
+                ))
+                .build();
+            rt.session(&agent, SessionId::from("s"))
+        };
+        let guarded = || Policy::new().guard("it changes production", |_, _| true);
+
+        let turn = session(Policy::new()).prompt("deploy").await.unwrap();
+        let wait = turn.wait().await.unwrap().into_suspended().unwrap();
+        let token = wait.data["token"].as_str().unwrap();
+        approve(&journal, token, Approve::Once).await.unwrap();
+
+        let turn = session(guarded()).resume().await.unwrap();
+        let wait = turn.wait().await.unwrap().into_suspended();
+        let wait = wait.expect("the guard was never shown");
+        assert_eq!(wait.data["data"]["reason"], "it changes production");
+        let token = wait.data["token"].as_str().unwrap();
+        approve(&journal, token, Approve::Once).await.unwrap();
+        let turn = session(guarded()).resume().await.unwrap();
+        assert!(turn.wait().await.unwrap().into_reply().is_some());
+    }
 }
