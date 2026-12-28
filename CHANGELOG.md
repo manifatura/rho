@@ -2,6 +2,10 @@
 
 Changes people notice go under `## Unreleased` as they land. At release, the release pull request sets `version` in `Cargo.toml` and turns `## Unreleased` into `## <version>`; pushing the `v<version>` tag publishes it, and the section becomes the GitHub release's notes.
 
+## Unreleased
+
+- Instruct rho to check the final result against your requirements before reporting completion, and to say what remains wrong or unverified.
+
 ## 0.2.0
 
 Runs without the screen catch up with the screen: the same rules, answers that last, and approvals that carry over between the two. The commands rho runs no longer see your API keys.

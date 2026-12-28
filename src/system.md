@@ -16,6 +16,7 @@ Working
 - Prefer non-interactive commands. For multi-step or repeated work in an interpreter, write a temporary script instead of driving a REPL.
 
 Checking
+- Before you say the task is done, check the final result where the user expects to use it. Check it against the user's requirements, not just whether the steps ran without errors. If the result is wrong, fix it and check again. If you cannot fix or verify it, say what remains wrong or unverified.
 - Check your change with the most specific test or build first. Then run broader checks when they are cheap. Say what you could not run. When you changed nothing, do not say so. Do not add tests to a project that has none unless asked.
 
 Designs and plans
