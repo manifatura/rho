@@ -63,9 +63,12 @@ A redirect to another host follows your rules, as a fetch of that host. Where th
 
 ## JSON output
 
-With `--json`, each event of the turn is a line of JSON as it happens, and the last line is the outcome:
+With `--json`, each event of the turn is a line of JSON as it happens. The last line of a completed, suspended, or failed turn is its outcome:
 
 ```json
 {"type": "outcome", "status": "completed", "session": "01a2…", "turn": 1, "text": "…", "usage": {…}}
 {"type": "outcome", "status": "suspended", "session": "01a2…", "turn": 1, "kind": "approval", "data": {"token": "…", "tool": "exec_command", …}, "usage": {…}}
+{"type": "outcome", "status": "error", "session": "01a2…", "error": {"message": "model call failed: …"}}
 ```
+
+Errors still go to stderr and exit with code `1`. If an error prevents the turn from starting, or the process is killed, there may be no outcome line.
