@@ -5,6 +5,9 @@ Changes people notice go under `## Unreleased` as they land. At release, the rel
 ## Unreleased
 
 - Instruct rho to check the final result against your requirements before reporting completion, and to say what remains wrong or unverified.
+- rho starts on machines that have no CA certificates, such as minimal containers, where it crashed: it trusts Mozilla's there, bundled. Signing in to an MCP server with OAuth still needs the system's.
+- Keep local background jobs tracked and stoppable after their launcher exits.
+- A command that leaves a server or another job running in the background no longer holds rho until its wait runs out: rho goes on as soon as the rest of the command is done.
 
 ## 0.2.0
 
