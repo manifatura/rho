@@ -10,11 +10,13 @@ use manifatura::{Agent, Tool, ToolCall};
 use super::prompt::instructions;
 use crate::tools::command::Changes;
 
-/// The tools every session starts with: reading and searching files, patching them, commands through `exec`, web
+/// The tools every session starts with: reading and searching files, changing them, commands through `exec`, web
 /// pages, and the plan.
 pub(super) fn built_in(exec: &Exec, changes: &Changes) -> Vec<Tool> {
     use manifatura::tools::{glob, grep, read};
-    let mut tools = vec![read(), grep(), glob(), crate::tools::apply_patch()];
+    let mut tools = vec![read(), grep(), glob()];
+    // Each model is offered the ones that suit it ([`editors`](super::editors)).
+    tools.extend(crate::tools::patch::editors());
     // What a command does to the files shows under it, as an edit does.
     tools.extend(exec.tools().iter().map(|tool| changes.record(tool)));
     tools.push(web_fetch());
@@ -52,22 +54,22 @@ pub(super) fn touched(call: &ToolCall) -> Vec<Touch> {
     match call.name.as_str() {
         "read" | "grep" | "glob" => field("path").map(Touch::Read).into_iter().collect(),
         "exec_command" => field("workdir").map(Touch::Change).into_iter().collect(),
-        "apply_patch" => call.input["input"]
-            .as_str()
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| {
-                [
-                    "*** Add File: ",
-                    "*** Update File: ",
-                    "*** Delete File: ",
-                    "*** Move to: ",
-                ]
-                .iter()
-                .find_map(|prefix| line.strip_prefix(prefix))
-            })
-            .map(|path| Touch::Change(PathBuf::from(path.trim())))
-            .collect(),
+        name if super::editors::is_editor(name) => {
+            crate::tools::patch::requested(name, &call.input)
+                .lines()
+                .filter_map(|line| {
+                    [
+                        "*** Add File: ",
+                        "*** Update File: ",
+                        "*** Delete File: ",
+                        "*** Move to: ",
+                    ]
+                    .iter()
+                    .find_map(|prefix| line.strip_prefix(prefix))
+                })
+                .map(|path| Touch::Change(PathBuf::from(path.trim())))
+                .collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -177,6 +179,15 @@ mod tests {
             ),
             ["a/x.rs", "b/x.rs", "c/y.md", "d/z.txt"].map(|p| Touch::Change(p.into()))
         );
+        for (name, input) in [
+            (
+                "edit",
+                json!({"path": "a/x.rs", "edits": [{"old_text": "a", "new_text": "b"}]}),
+            ),
+            ("write", json!({"path": "a/x.rs", "content": "b"})),
+        ] {
+            assert_eq!(touched_by(name, input), [Touch::Change("a/x.rs".into())]);
+        }
         assert_eq!(
             touched_by("update_plan", json!({"plan": []})),
             Vec::<Touch>::new()

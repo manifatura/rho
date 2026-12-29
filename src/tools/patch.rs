@@ -1,13 +1,14 @@
-//! `apply_patch` with a record of what it changed, for the transcript.
+//! The tools that change files, `apply_patch`, `edit` and `write`, with a record of what they changed, for the
+//! transcript.
 //!
-//! The wrapper reads the files a patch names before and after the edit and keeps the diff as a custom record
+//! The wrapper reads the files a call names before and after the edit and keeps the diff as a custom record
 //! ([`KIND`]) beside the tool result. The model sees only the tool's own output.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use manifatura::tools::PATCH_GRAMMAR;
-use manifatura::{Env, Grammar, Tool, ToolCx, ToolError, ToolOutcome};
+use manifatura::{Env, Grammar, Tool, ToolBuilder, ToolCx, ToolError, ToolOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use similar::{Algorithm, ChangeTag, capture_diff_deadline, group_diff_ops};
@@ -44,27 +45,84 @@ pub(crate) struct PatchHunk {
     pub(crate) lines: Vec<String>,
 }
 
+/// Every tool that changes files, each recording its diffs.
+pub(crate) fn editors() -> [Tool; 3] {
+    [apply_patch(), edit(), write()]
+}
+
 /// manifatura's `apply_patch`, recording each edited file's diff as a [`KIND`] record when it succeeds.
 pub(crate) fn apply_patch() -> Tool {
     let inner = manifatura::tools::apply_patch();
-    let mut tool = Tool::new(inner.name(), inner.spec().description.clone())
-        .sequential()
-        .grammar(Grammar::lark(PATCH_GRAMMAR));
-    if let Some(guideline) = inner.guideline() {
-        tool = tool.guideline(guideline);
-    }
+    let tool = like(&inner).grammar(Grammar::lark(PATCH_GRAMMAR));
     // What manifatura's tool did passes on as it is, failures included.
     tool.run_text(move |text: String, cx: ToolCx| {
         let inner = inner.clone();
-        async move { Ok::<_, ToolError>(run(&inner, text, cx).await) }
+        async move { Ok::<_, ToolError>(run(&inner, Value::String(text), cx).await) }
     })
 }
 
-async fn run(inner: &Tool, text: String, cx: ToolCx) -> ToolOutcome {
-    let targets = targets(&text);
+/// manifatura's `edit`, recording the file's diff as [`apply_patch`] does.
+pub(crate) fn edit() -> Tool {
+    recording(manifatura::tools::edit())
+}
+
+/// manifatura's `write`, recording the file's diff as [`apply_patch`] does.
+pub(crate) fn write() -> Tool {
+    recording(manifatura::tools::write())
+}
+
+fn recording(inner: Tool) -> Tool {
+    let schema = inner.spec().input_schema.clone();
+    like(&inner).run_json(schema, move |input: Value, cx: ToolCx| {
+        let inner = inner.clone();
+        async move { Ok::<_, ToolError>(run(&inner, input, cx).await) }
+    })
+}
+
+/// The start of a tool with the name, description and guideline of `inner`.
+fn like(inner: &Tool) -> ToolBuilder {
+    let tool = Tool::new(inner.name(), inner.spec().description.clone()).sequential();
+    match inner.guideline() {
+        Some(guideline) => tool.guideline(guideline),
+        None => tool,
+    }
+}
+
+/// What a call of the tool `name` asks to change, as a patch: `apply_patch`'s own, or one with the same changes
+/// as an `edit` or a `write`. To show it and to find the files, not to apply.
+pub(crate) fn requested(name: &str, input: &Value) -> String {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let prefixed = |prefix: &str, text: &str| -> String {
+        text.lines()
+            .map(|line| format!("{prefix}{line}\n"))
+            .collect()
+    };
+    let path = || text(&input["path"]).replace(['\n', '\r'], " ");
+    match name {
+        "edit" => {
+            let mut patch = format!("*** Update File: {}\n", path());
+            for edit in input["edits"].as_array().into_iter().flatten() {
+                patch.push_str("@@\n");
+                patch.push_str(&prefixed("-", &text(&edit["old_text"])));
+                patch.push_str(&prefixed("+", &text(&edit["new_text"])));
+            }
+            patch
+        }
+        "write" => format!(
+            "*** Add File: {}\n{}",
+            path(),
+            prefixed("+", &text(&input["content"]))
+        ),
+        // A text tool's input is the text itself, or an object with it.
+        _ => text(input.get("input").unwrap_or(input)),
+    }
+}
+
+async fn run(inner: &Tool, input: Value, cx: ToolCx) -> ToolOutcome {
+    let targets = targets(&requested(inner.name(), &input));
     let env = cx.env().clone();
     let before = read_all(env.as_ref(), targets.iter().map(|t| t.path.as_str())).await;
-    let result = inner.call(Value::String(text), cx.clone()).await;
+    let result = inner.call(input, cx.clone()).await;
     if !matches!(&result, Ok(r) if !r.is_error) {
         return result;
     }
@@ -273,6 +331,87 @@ mod tests {
         let before = texts(&[("bin", None)]);
         let after = texts(&[("bin", Some("x\n"))]);
         assert_eq!(cards(&targets, &before, &after), None);
+    }
+
+    #[test]
+    fn edits_and_writes_read_as_patches() {
+        let input = json!({"path": "a.rs", "edits": [
+            {"old_text": "x\n", "new_text": "y\nz"},
+            {"old_text": "gone", "new_text": ""},
+        ]});
+        assert_eq!(
+            requested("edit", &input),
+            "*** Update File: a.rs\n@@\n-x\n+y\n+z\n@@\n-gone\n"
+        );
+        let input = json!({"path": "a\n*** Delete File: b", "content": "one\n\ntwo\n"});
+        assert_eq!(
+            requested("write", &input),
+            "*** Add File: a *** Delete File: b\n+one\n+\n+two\n"
+        );
+        for text in [json!("p"), json!({"input": "p"})] {
+            assert_eq!(requested("apply_patch", &text), "p");
+        }
+        assert_eq!(requested("edit", &json!({})), "*** Update File: \n");
+    }
+
+    #[tokio::test]
+    async fn an_edit_and_a_write_record_what_they_changed() {
+        use manifatura::testing::ScriptedProvider;
+        use manifatura::{Agent, Event, Runtime, SessionId};
+        let dir = std::env::temp_dir().join(format!("rho-edit-session-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("f.txt"), "a\nb\n").unwrap();
+        for (ours, theirs) in [
+            (edit(), manifatura::tools::edit()),
+            (write(), manifatura::tools::write()),
+        ] {
+            assert_eq!(ours.spec(), theirs.spec());
+            assert_eq!(ours.guideline(), theirs.guideline());
+            assert!(ours.is_sequential());
+        }
+        let provider = ScriptedProvider::new()
+            .call(
+                "edit",
+                json!({"path": "f.txt", "edits": [{"old_text": "b", "new_text": "c"}]}),
+            )
+            .call("write", json!({"path": "f.txt", "content": "a\nd\n"}))
+            .call("write", json!({"path": "new.txt", "content": "hi\n"}))
+            .call(
+                "edit",
+                json!({"path": "f.txt", "edits": [{"old_text": "nope", "new_text": "c"}]}),
+            )
+            .text("done");
+        let rt = Runtime::builder()
+            .provider(provider)
+            .env(manifatura::tools::Local::new(&dir).unwrap())
+            .build();
+        let agent = Agent::new("x").model("m").tools([edit(), write()]);
+        let session = rt.session(&agent, SessionId::from("s"));
+        let mut events = session.subscribe();
+        session.prompt("go").await.unwrap().wait().await.unwrap();
+        let mut recorded = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let Event::Custom { kind, data, .. } = event
+                && kind == KIND
+            {
+                let file = &data["files"][0];
+                recorded.push(json!([
+                    file["path"],
+                    file["single_side"],
+                    file["hunks"][0]["lines"]
+                ]));
+            }
+        }
+        // A rewrite of a file that was there shows as a change to it; the failed edit records nothing.
+        assert_eq!(
+            recorded,
+            [
+                json!(["f.txt", false, [" a", "-b", "+c"]]),
+                json!(["f.txt", false, [" a", "-c", "+d"]]),
+                json!(["new.txt", true, ["+hi"]]),
+            ]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

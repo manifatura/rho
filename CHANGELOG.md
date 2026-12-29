@@ -9,6 +9,8 @@ Changes people notice go under `## Unreleased` as they land. At release, the rel
 - Keep local background jobs tracked and stoppable after their launcher exits.
 - A command that leaves a server or another job running in the background no longer holds rho until its wait runs out: rho goes on as soon as the rest of the command is done.
 - `rho -p --skip-guards` leaves out the guards, which ask before calls that are hard to undo, for runs in throwaway containers. Your own rules still apply.
+- Models that aren't OpenAI's change files with `edit` and `write` instead of `apply_patch`, whose format they were not trained on. Rules, hooks and subagents' `tools` that name `apply_patch` hold for both.
+- rho no longer tells the model about tools a rule denies.
 
 ## 0.2.0
 
