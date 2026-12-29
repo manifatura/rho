@@ -129,9 +129,25 @@ pub(crate) async fn run(
             let _ = std::io::stdout().flush();
         }
     }
-    let outcome = turn.wait().await;
+    let outcome = match turn.wait().await {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            if opts.json {
+                println!(
+                    "{}",
+                    json!({
+                        "type": "outcome",
+                        "status": "error",
+                        "session": session_id.as_str(),
+                        "error": {"message": error.to_string()},
+                    })
+                );
+            }
+            return Err(error.into());
+        }
+    };
 
-    match outcome? {
+    match outcome {
         TurnOutcome::Replied(reply) => {
             if opts.json {
                 println!(
