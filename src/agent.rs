@@ -8,6 +8,7 @@
 //! ([`guards`]) ask, whatever the rules allow, unless a headless run skips them (`--skip-guards`).
 
 mod compaction;
+pub(crate) mod editors;
 mod failures;
 mod guards;
 pub(crate) mod media;
@@ -419,7 +420,8 @@ pub(crate) async fn prepare(
         .hooks(kit::retry())
         .hooks(kit::system_delta())
         .hooks(mcp_connections.hooks())
-        .hooks(policy.hide_denied());
+        .hooks(policy.hide_denied())
+        .hooks(editors::hooks());
     if deferred {
         // The catalog says what each connected server reaches, so the model can tell which tools own a resource.
         let described = mcp_connections.clone();

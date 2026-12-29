@@ -35,7 +35,7 @@ impl ToolKind {
             "glob" => Self::Glob,
             "exec_command" => Self::Exec,
             "write_stdin" => Self::Stdin,
-            "apply_patch" => Self::Patch,
+            "apply_patch" | "edit" | "write" => Self::Patch,
             "update_plan" => Self::Plan,
             "skill" => Self::Skill,
             "find_tools" => Self::FindTools,

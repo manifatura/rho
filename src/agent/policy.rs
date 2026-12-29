@@ -12,13 +12,13 @@ use manifatura::tools::fetch::FETCH_TOOL;
 use super::guards;
 use crate::paths;
 
-/// Tools that never ask: reading, patching inside the workspace (the sandbox refuses the rest), commands in the
+/// Tools that never ask: reading, changing files inside the workspace (the sandbox refuses the rest), commands in the
 /// sandbox, plans and skills.
 const ALLOWED: &[&str] = &[
     "read",
     "grep",
     "glob",
-    "apply_patch",
+    super::editors::PATCH,
     "exec_command",
     "write_stdin",
     "update_plan",
@@ -64,6 +64,7 @@ pub(super) fn policy(
 ) -> Result<Policy> {
     let user_source = config_path.display().to_string();
     let policy = Policy::new()
+        .tool_alias(super::editors::alias)
         .rules(&user_source, user)
         .map_err(|e| anyhow::anyhow!("[rules] in {user_source}: {e}"))?;
     let mut policy = workspace.apply(policy)?;

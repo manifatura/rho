@@ -32,6 +32,7 @@ use super::tasks::duration;
 use super::text::{markdown, markdown_text, plain, plain_text};
 pub(crate) use super::theme::{accent, dim};
 use super::theme::{bright, theme};
+use crate::tools::patch::requested;
 
 /// The user band has its own padding. Give a new reply after work another
 /// clear row, both while streaming and when replaying the conversation.
@@ -598,7 +599,7 @@ fn tool_details(name: &str, input: &Value) -> Details {
                 session,
                 wait: input["chars"].as_str().unwrap_or("").is_empty(),
             }),
-        "apply_patch" => Details::Patch(patch::files(input["input"].as_str().unwrap_or_default())),
+        "apply_patch" | "edit" | "write" => Details::Patch(patch::files(&requested(name, input))),
         "update_plan" => Details::Plan(plan::steps(input)),
         _ => Details::None,
     }
@@ -699,7 +700,7 @@ impl Item {
             | Item::Reasoning { text, .. } => text.clone(),
             Item::Tool(tool) => match tool.name.as_str() {
                 "exec_command" => tool.summary.clone(),
-                "apply_patch" => match &tool.details {
+                "apply_patch" | "edit" | "write" => match &tool.details {
                     Details::Patch(files) => files
                         .iter()
                         .flat_map(patch::FileEdit::copy_lines)
@@ -981,10 +982,9 @@ pub(crate) fn tool_summary(name: &str, input: &Value) -> String {
                 chars => format!("{id}: {}", chars.escape_debug()),
             })
         }
-        "apply_patch" => {
-            let files: Vec<&str> = input["input"]
-                .as_str()
-                .unwrap_or_default()
+        "apply_patch" | "edit" | "write" => {
+            let patch = requested(name, input);
+            let files: Vec<&str> = patch
                 .lines()
                 .filter_map(|l| {
                     ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
@@ -1295,8 +1295,8 @@ impl View {
     fn track(&mut self, name: &str, input: &Value) {
         match name {
             "update_plan" => self.plan = plan::steps(input),
-            "apply_patch" => {
-                self.count_changes(patch::counts(input["input"].as_str().unwrap_or_default()))
+            "apply_patch" | "edit" | "write" => {
+                self.count_changes(patch::counts(&requested(name, input)))
             }
             _ => {}
         }
@@ -3165,6 +3165,20 @@ mod tests {
             ("slack__send", json!({}), "{}", false, true),
             ("slack__send", json!({}), "no such channel", true, false),
             ("apply_patch", patch, "done", false, false),
+            (
+                "edit",
+                json!({"path": "a.rs", "edits": [{"old_text": "x", "new_text": "y"}]}),
+                "done",
+                false,
+                false,
+            ),
+            (
+                "write",
+                json!({"path": "a.rs", "content": "x\n"}),
+                "done",
+                false,
+                false,
+            ),
             ("update_plan", json!({"plan": []}), "ok", false, false),
             ("task", json!({"agent": "explore"}), "Found.", false, false),
         ] {

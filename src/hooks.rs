@@ -31,6 +31,7 @@ use manifatura::tools::fetch::FETCH_TOOL;
 use manifatura::{Env, SessionId};
 use serde::Deserialize;
 
+use crate::agent::editors;
 use crate::mcp::{Confine, Jail};
 
 /// `[hooks]` in your `config.toml`, by event.
@@ -179,7 +180,17 @@ fn matcher(text: &str) -> Result<impl Fn(&Action) -> bool + Send + Sync + 'stati
         .rule(rule, Effect::Deny)
         .default(Effect::Allow);
     let session = SessionId::from("hooks");
-    Ok(move |action: &Action| policy.decide(action, Context::new(&session)).rule.is_some())
+    Ok(move |action: &Action| {
+        let mut action = action.clone();
+        // A match for `apply_patch` is for every change to a file, whichever tool the model got for it.
+        if editors::is_editor(&action.name) {
+            action = action.alias(editors::PATCH);
+        }
+        policy
+            .decide(&action, Context::new(&session))
+            .rule
+            .is_some()
+    })
 }
 
 /// A call's `tool_profile`, from rho's tools.
@@ -187,7 +198,7 @@ fn profile(action: &Action) -> Option<String> {
     let profile = match action.name.as_str() {
         "exec_command" | "write_stdin" => "shell",
         "read" | "grep" | "glob" => "file.read",
-        "apply_patch" => "file.modify",
+        name if editors::is_editor(name) => "file.modify",
         FETCH_TOOL => "web.fetch",
         _ if action
             .alias
@@ -314,6 +325,11 @@ mod tests {
         assert!(m(&call("cargo test && git push")));
         assert!(!m(&call("git status")));
         assert!(!m(&Action::new("read", json!({ "path": "a" }))));
+        let m = matcher("apply_patch").unwrap();
+        for name in ["apply_patch", "edit", "write"] {
+            assert!(m(&Action::new(name, json!({}))), "{name}");
+        }
+        assert!(!m(&Action::new("read", json!({}))));
     }
 
     #[test]

@@ -1793,9 +1793,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-tools"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7665117d412089c3e26ae405c4021bee8608753c678ff4f3a87deb498011eee7"
+checksum = "93aecd987440bff586cb4cf0907746eac2e7aad0751d1c3bdb1e4fd48bd12d7d"
 dependencies = [
  "async-trait",
  "globset",

@@ -159,6 +159,8 @@ impl Ask {
                 call.input["session_id"]
             ),
             "apply_patch" => "Apply this patch?".into(),
+            "edit" => "Make this edit?".into(),
+            "write" => "Write this file?".into(),
             "read" => "Read this file?".into(),
             "web_fetch" => "Fetch this page?".into(),
             name if call.is_call() => format!("Run {name}?"),
@@ -168,7 +170,11 @@ impl Ask {
 
     fn target(&self) -> String {
         let input = &self.request.action.input;
-        let field = match self.request.action.name.as_str() {
+        let name = self.request.action.name.as_str();
+        if matches!(name, "edit" | "write") {
+            return crate::tools::patch::requested(name, input);
+        }
+        let field = match name {
             "exec_command" => "cmd",
             "write_stdin" => "chars",
             "apply_patch" => "input",

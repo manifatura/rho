@@ -90,6 +90,7 @@ pub(super) fn subagents(
             }
         }
         let mut definition = definition;
+        definition.tools = definition.tools.map(super::editors::with_all);
         definition.max_steps = definition.max_steps.or(Some(DEFAULT_MAX_STEPS));
         let subagent = match definition.fork {
             true => {
