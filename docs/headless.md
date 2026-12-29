@@ -16,10 +16,13 @@ rho -p "fix the lint errors" --json          # events as JSON lines, then an out
 | `--attach <PATH_OR_URL>` | Attaches an image, PDF or audio file, or a URL; repeat it for more |
 | `--auto` | Auto mode for this run: no approvals but the guards and your `ask` rules |
 | `--no-sandbox` | Runs commands without rho's sandbox. Only inside an isolated container |
+| `--skip-guards` | Leaves out the [guards](safety.md#guards) for this run. Only where nothing can be lost |
 | `--model`, `--effort` | The model and effort for this run |
 | `--continue`, `--resume <ID>` | Continue a session instead of starting one |
 
 A headless run uses your connections, config, rules, MCP servers and hooks, as rho on the screen does. With no `model` in the config, it uses the first one the connected providers list.
+
+A run that nobody watches, such as one in a throwaway container, can go on to the end with `--auto --skip-guards`: only your own `ask` and `deny` rules then stop a call. `--skip-guards` alone isn't auto mode: what would ask without a guard still asks. The sandbox stays on, but it lets commands write in your workspace, so `rm -rf` there runs.
 
 ## Approvals
 

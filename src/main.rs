@@ -56,12 +56,16 @@ struct Cli {
     /// Attach an image, PDF, or audio file/URL to a headless prompt (repeatable).
     #[arg(long = "attach", value_name = "PATH_OR_URL")]
     attach: Vec<String>,
-    /// With `-p`: enable auto mode for this headless run (guards still suspend for approval).
+    /// With `-p`: enable auto mode for this headless run (guards still suspend for approval, without `--skip-guards`).
     #[arg(long)]
     auto: bool,
     /// With `-p`: run commands without rho's sandbox. Use only inside an isolated container.
     #[arg(long)]
     no_sandbox: bool,
+    /// With `-p`: don't ask before calls that are hard to undo, such as `rm -rf`; your rules still apply. Use only
+    /// where nothing can be lost, such as a throwaway container.
+    #[arg(long)]
+    skip_guards: bool,
 }
 
 #[derive(Subcommand)]
@@ -229,6 +233,7 @@ fn chat(cli: Cli, runtime: tokio::runtime::Runtime) -> Result<()> {
             notices,
             headless: true,
             no_sandbox: cli.no_sandbox,
+            skip_guards: cli.skip_guards,
         };
         let mut mcp: Vec<_> = config.mcp.into_iter().collect();
         if !mcp.is_empty() {
@@ -258,6 +263,10 @@ fn chat(cli: Cli, runtime: tokio::runtime::Runtime) -> Result<()> {
     anyhow::ensure!(
         !cli.no_sandbox,
         "--no-sandbox is only for headless runs (-p)"
+    );
+    anyhow::ensure!(
+        !cli.skip_guards,
+        "--skip-guards is only for headless runs (-p)"
     );
     anyhow::ensure!(
         std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
@@ -293,6 +302,7 @@ fn chat(cli: Cli, runtime: tokio::runtime::Runtime) -> Result<()> {
         notices,
         headless: false,
         no_sandbox: false,
+        skip_guards: false,
     };
     let ui_options = ui::UiOptions {
         logs: cli.logs,

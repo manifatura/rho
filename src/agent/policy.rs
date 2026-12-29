@@ -48,7 +48,8 @@ pub(crate) const REMEMBER_HERE: &str = "in this workspace";
 pub(crate) const REMEMBER_EVERYWHERE: &str = "everywhere";
 
 /// What asks and what may run: rho's guards, your rules, the workspace's (whose grants wait for trust, and which
-/// never let a command out of the sandbox), then rho's defaults, which auto mode turns to allow.
+/// never let a command out of the sandbox), then rho's defaults, which auto mode turns to allow. `skip_guards`
+/// leaves the guards out: the rest then decides those calls as any other.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn policy(
     user: &Rules,
@@ -58,6 +59,7 @@ pub(super) fn policy(
     cwd: &Path,
     exec: &Exec,
     auto: &AutoMode,
+    skip_guards: bool,
     problems: &mut Vec<String>,
 ) -> Result<Policy> {
     let user_source = config_path.display().to_string();
@@ -79,7 +81,10 @@ pub(super) fn policy(
     }
     let typing = exec.clone();
     let auto = auto.clone();
-    let mut policy = guards::guards(policy)
+    if !skip_guards {
+        policy = guards::guards(policy);
+    }
+    let mut policy = policy
         // A fetch is decided by its host: `web_fetch(docs.rs)`, `web_fetch(*.github.com)`.
         .resources(FETCH_TOOL, Resources::host("url"))
         .when_named("auto mode", move |_, _| auto.on(), Effect::Allow)
@@ -157,6 +162,7 @@ pub(crate) mod tests {
             &dir,
             &Exec::new(),
             &AutoMode::default(),
+            false,
             &mut problems,
         )
         .unwrap();
@@ -273,6 +279,7 @@ pub(crate) mod tests {
             &dir,
             &Exec::new(),
             &AutoMode::default(),
+            false,
             &mut Vec::new(),
         )
         .unwrap();
@@ -359,6 +366,7 @@ pub(crate) mod tests {
             &dir,
             &Exec::new(),
             &AutoMode::default(),
+            false,
             &mut problems,
         )
         .unwrap();
@@ -482,6 +490,7 @@ pub(crate) mod tests {
                 &self.dir,
                 &Exec::new(),
                 &AutoMode::default(),
+                false,
                 &mut Vec::new(),
             )
             .unwrap();
@@ -608,6 +617,7 @@ pub(crate) mod tests {
             &dir,
             &Exec::new(),
             &AutoMode::default(),
+            false,
             &mut problems,
         )
         .unwrap();
@@ -676,6 +686,7 @@ pub(crate) mod tests {
             &dir,
             &Exec::new(),
             &auto,
+            false,
             &mut Vec::new(),
         )
         .unwrap();
@@ -718,6 +729,52 @@ pub(crate) mod tests {
             auto.set(true);
             assert_eq!(decide(&c).effect, Effect::Allow, "{c:?}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn without_the_guards_your_rules_and_auto_mode_decide() {
+        let dir = std::env::temp_dir().join(manifatura::new_id());
+        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = crate::trust::WorkspaceRules::load(&dir, &dir, Rules::default()).unwrap();
+        let user = Rules {
+            ask: vec!["exec_command(git push)".into()],
+            deny: vec!["exec_command(sudo)".into()],
+            ..Rules::default()
+        };
+        let auto = AutoMode::default();
+        let policy = policy(
+            &user,
+            &workspace,
+            &[],
+            &dir.join("config.toml"),
+            &dir,
+            &Exec::new(),
+            &auto,
+            true,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(policy.guards().len(), 0);
+        let s = SessionId::from("s");
+        let decide = |c: &Action| {
+            policy
+                .decide(c, manifatura::policy::Context::new(&s))
+                .effect
+        };
+        let inside = |line: &str| call("exec_command", json!({ "cmd": line }));
+        let delete = call("mcp__github__delete_repo", json!({})).alias("mcp__github__delete_repo");
+        for on in [false, true] {
+            auto.set(on);
+            assert_eq!(decide(&inside("rm -rf build")), Effect::Allow);
+            assert_eq!(decide(&inside("git push --force")), Effect::Ask);
+            assert_eq!(decide(&inside("sudo rm -rf build")), Effect::Deny);
+        }
+        // It isn't auto mode: what asks without a guard still asks.
+        auto.set(false);
+        assert_eq!(decide(&delete), Effect::Ask);
+        auto.set(true);
+        assert_eq!(decide(&delete), Effect::Allow);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

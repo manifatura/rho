@@ -2242,6 +2242,7 @@ mod tests {
             context_window: None,
             headless: false,
             no_sandbox: false,
+            skip_guards: false,
         }
     }
 
