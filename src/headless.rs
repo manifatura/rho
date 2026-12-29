@@ -27,7 +27,7 @@ pub(crate) struct HeadlessOptions {
     pub(crate) json: bool,
     /// Explicit `--attach` paths or URLs.
     pub(crate) attach: Vec<String>,
-    /// Enable auto mode (allows non-guarded defaults without suspending; guards still suspend).
+    /// Enable auto mode (allows non-guarded defaults without suspending; guards still suspend, unless skipped).
     pub(crate) auto: bool,
 }
 

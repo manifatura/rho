@@ -5,7 +5,7 @@
 //! require_escalated`), and that, typing into a command outside it, and MCP tools ask through the agent's
 //! `Approvals`, unless a rule allows them. Reads, patches inside the workspace, plans and skills never ask.
 //! In auto mode (Shift-Tab, for the session) those run without asking too. In either mode the guards
-//! ([`guards`]) ask, whatever the rules allow.
+//! ([`guards`]) ask, whatever the rules allow, unless a headless run skips them (`--skip-guards`).
 
 mod compaction;
 mod failures;
@@ -91,6 +91,8 @@ pub(crate) struct ChatOptions {
     pub(crate) headless: bool,
     /// Run commands without rho's sandbox, for use inside an isolated container.
     pub(crate) no_sandbox: bool,
+    /// Leave out rho's guards, for a headless run on a machine that can be thrown away.
+    pub(crate) skip_guards: bool,
 }
 
 /// The agent and its session, set up once rho is connected.
@@ -305,6 +307,7 @@ pub(crate) async fn prepare(
         &cwd,
         &exec,
         &auto,
+        options.skip_guards,
         &mut problems,
     )?;
     let home = std::env::var_os("HOME");

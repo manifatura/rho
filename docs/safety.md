@@ -38,7 +38,7 @@ Some calls always ask, inside the sandbox too and in auto mode, whatever your ru
 - Running downloaded code, such as `curl … | sh`.
 - MCP tools that delete or send.
 
-They offer no rule to remember. `/rules` lists them.
+They offer no rule to remember. `/rules` lists them. Only a [headless run](headless.md) can leave them out, with `--skip-guards`.
 
 ## Auto mode
 
