@@ -1717,9 +1717,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-providers"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54696600400ac4a0875c8b3589b28ad62c95c1a567cec3eebe05a50aaca128d7"
+checksum = "4b31d9f0807c70a73534dd37d55060228176c198ba95b03a498664a39a4b40d5"
 dependencies = [
  "futures-util",
  "manifatura-core",

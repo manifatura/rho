@@ -15,6 +15,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use manifatura::auth::google::ApplicationDefault;
 use manifatura::auth::openai::{API_BASE, SignIn};
+use manifatura::providers::compat::{Compat, ReasoningReplay};
 use manifatura::providers::responses::{ReasoningSummary, Responses};
 use manifatura::providers::{Anthropic, Gemini, ModelOverride, Models, OpenAi, Vertex};
 use manifatura::{Effort, ModelInfo, Provider};
@@ -403,7 +404,8 @@ impl Connection {
     }
 
     /// The provider, with rho's choices: summaries of OpenAI's reasoning to show, Anthropic's
-    /// prompt cache, and how long to wait for a connection and between parts of a reply.
+    /// prompt cache, a compatible server's own reasoning sent back to it, and how long to wait for a
+    /// connection and between parts of a reply.
     fn provider(&self) -> Arc<dyn Provider> {
         let responses = |provider: Responses| {
             provider
@@ -458,7 +460,8 @@ impl Connection {
                 OpenAi::openrouter(key).header("X-OpenRouter-Title", "rho"),
             )),
             Self::Server(server) => {
-                let mut provider = OpenAi::compatible(&server.url);
+                let mut provider = OpenAi::compatible(&server.url)
+                    .compat(Compat::default().replay(ReasoningReplay::AsReceived));
                 if let Some(key) = &server.key {
                     provider = provider.key(key);
                 }
@@ -721,6 +724,7 @@ impl Connections {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use manifatura::{Abort, Message, ModelRequest, StreamEvent};
 
     fn resolve(saved: &[(&str, Access)], env: &[Kind], signed_in: bool) -> Connections {
         let saved: Saved = saved
@@ -857,6 +861,35 @@ mod tests {
         assert!(
             !registry.knows("openrouter/x"),
             "a disconnected provider leaves"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_gets_its_reasoning_back() {
+        use futures_util::StreamExt;
+        let reply = || {
+            let deltas = vec![
+                serde_json::json!({"reasoning_content": "look first"}),
+                serde_json::json!({"content": "ok"}),
+            ];
+            (deltas, "stop")
+        };
+        let fake = fake::serve("qwen", 16_384, vec![reply(), reply()]).await;
+        let server = Connection::Server(Server::new(&fake.url, None).unwrap());
+        let provider = server.provider();
+        let mut messages = vec![Message::user("hi")];
+        for _ in 0..2 {
+            let request = ModelRequest::new("qwen", messages.clone());
+            let events: Vec<_> = provider.stream(request, Abort::new()).collect().await;
+            let Some(StreamEvent::Done(response)) = events.into_iter().last() else {
+                panic!("no response");
+            };
+            messages.extend([response.message, Message::user("more")]);
+        }
+        let requests = fake.requests.lock().unwrap();
+        assert_eq!(
+            requests[1]["messages"][1]["reasoning_content"],
+            "look first"
         );
     }
 

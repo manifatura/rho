@@ -31,6 +31,8 @@ To stop using a provider, choose **Disconnect** under it; rho asks you to confir
 
 rho connects once the server lists its models, and saves the server with the other connections. A server with one model, as `llama-server` is, has it chosen; otherwise `/models` lists them as `server/<model id>`. rho takes the context window from llama.cpp's `/props` when the server has it.
 
+When the server streams the model's reasoning, rho sends it back with the next request, in the field it came in, so the model keeps it from one step to the next.
+
 ### Google Gemini
 
 Select a `google/` model, for example `rho --model google/gemini-2.5-flash`. The model list does not check what your key can reach. If you saved the key under Vertex AI, disconnect that entry and connect it here: rho doesn't move keys between providers.
