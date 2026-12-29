@@ -1620,9 +1620,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-auth"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "783946dbb2f6dd0aa298375bc5239003ff4f0e92804479091684b1dc654deb85"
+checksum = "061d89bc92b57634fd0a0ff979be11b0f1fbc31922ba5ae0a7106f325f59da71"
 dependencies = [
  "base64 0.23.1",
  "google-cloud-auth",
@@ -1635,13 +1635,14 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+ "webpki-root-certs",
 ]
 
 [[package]]
 name = "manifatura-core"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7478b8ab2cacfe431a30be2306e8f6652c8fb3292ae5aef3bf3f80f0403e7fe"
+checksum = "44504bb1afb5fe4c4a18b38abd283aa6f8e90420b29af87327f69fe9cca13e43"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -1685,9 +1686,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-mcp"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "400ac7845aa6f0be74687ecf974deb2cb10a6cb7d957b95b54a37e1fd3885fff"
+checksum = "2566a0e2e58ff831b3094097ed7831eef6de2fdd6cdecab3541d49f4b64b6d02"
 dependencies = [
  "manifatura-core",
  "reqwest",
@@ -1696,6 +1697,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "webpki-root-certs",
 ]
 
 [[package]]
@@ -1715,9 +1717,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-providers"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba0402d86b650f980f44ee6c9a4aecef0d9868664402cb30a6f16f7f434cd6fe"
+checksum = "54696600400ac4a0875c8b3589b28ad62c95c1a567cec3eebe05a50aaca128d7"
 dependencies = [
  "futures-util",
  "manifatura-core",
@@ -1726,6 +1728,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "webpki-root-certs",
 ]
 
 [[package]]
@@ -1790,9 +1793,9 @@ dependencies = [
 
 [[package]]
 name = "manifatura-tools"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d90e843eff5c642e3db389b6d8137c11b709dc3963d5c00797945d374c964f6"
+checksum = "7665117d412089c3e26ae405c4021bee8608753c678ff4f3a87deb498011eee7"
 dependencies = [
  "async-trait",
  "globset",
@@ -1811,6 +1814,7 @@ dependencies = [
  "strip-ansi-escapes",
  "tokio",
  "url",
+ "webpki-root-certs",
 ]
 
 [[package]]
