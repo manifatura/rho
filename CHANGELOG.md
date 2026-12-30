@@ -11,6 +11,7 @@ Changes people notice go under `## Unreleased` as they land. At release, the rel
 - `rho -p --skip-guards` leaves out the guards, which ask before calls that are hard to undo, for runs in throwaway containers. Your own rules still apply.
 - Models that aren't OpenAI's change files with `edit` and `write` instead of `apply_patch`, whose format they were not trained on. Rules, hooks and subagents' `tools` that name `apply_patch` hold for both.
 - rho no longer tells the model about tools a rule denies.
+- Models on an OpenAI-compatible server keep their reasoning from one step to the next. rho dropped it, so after each tool call the model saw what it had done but not why, and could work out the same thing again.
 - Report failed headless turns as a final `error` outcome in JSON output.
 
 ## 0.2.0
