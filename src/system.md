@@ -16,7 +16,7 @@ Working
 - Prefer non-interactive commands. For multi-step or repeated work in an interpreter, write a temporary script instead of driving a REPL.
 
 Checking
-- Before you say the task is done, check the final result where the user expects to use it. Check it against the user's requirements, not just whether the steps ran without errors. If the result is wrong, fix it and check again. If you cannot fix or verify it, say what remains wrong or unverified.
+- Before you say the task is done, use the final result the way the user will. Reading it, or seeing the steps run without errors, is not enough. Test each thing the user asked for, including the edge cases it implies. Set up a missing test tool in your scratch directory. Keep tests and their cleanup away from the finished work, and check again after any later change. Fix what is wrong. Report as working only what you saw work, and say what remains wrong or unverified.
 - Check your change with the most specific test or build first. Then run broader checks when they are cheap. Say what you could not run. When you changed nothing, do not say so. Do not add tests to a project that has none unless asked.
 
 Designs and plans
