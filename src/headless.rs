@@ -8,7 +8,9 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail, ensure};
 use manifatura::durable::{DurableApprovals, Storage};
 use manifatura::store::JsonlStore;
+use manifatura::tools::exec::Exec;
 use manifatura::{Event, TurnOutcome};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::agent::policy::{REMEMBER_EVERYWHERE, REMEMBER_HERE};
@@ -147,6 +149,7 @@ pub(crate) async fn run(
         }
     };
 
+    let left = leave_running(&prepared.exec).await;
     match outcome {
         TurnOutcome::Replied(reply) => {
             if opts.json {
@@ -159,6 +162,7 @@ pub(crate) async fn run(
                         "turn": reply.turn,
                         "text": reply.text,
                         "usage": reply.usage,
+                        "background": left,
                     }))?
                 );
             } else if !streamed_any {
@@ -168,6 +172,7 @@ pub(crate) async fn run(
             } else if !ended_with_newline {
                 println!();
             }
+            say_left(&left);
             Ok(0)
         }
         TurnOutcome::Suspended(s) => {
@@ -182,6 +187,7 @@ pub(crate) async fn run(
                         "kind": s.kind,
                         "data": s.data,
                         "usage": s.usage,
+                        "background": left,
                     }))?
                 );
             } else {
@@ -199,9 +205,47 @@ pub(crate) async fn run(
                 eprintln!("  Deny:    rho deny {token}");
                 eprintln!("  Resume:  rho --resume {} -p \"\"", session_id.as_str());
             }
+            say_left(&left);
             Ok(EXIT_SUSPENDED)
         }
         _ => Ok(0),
+    }
+}
+
+/// A job the turn left running after rho exits.
+#[derive(Debug, Serialize)]
+struct Left {
+    command: String,
+    /// The process group it runs in.
+    pid: Option<u32>,
+    /// The file what it prints goes to, unless it was sent elsewhere.
+    output: PathBuf,
+}
+
+/// Lets go of what the turn's commands put in the background (`server &`), so that it outlives rho. Commands whose
+/// shell still runs stop with rho.
+async fn leave_running(exec: &Exec) -> Vec<Left> {
+    let mut left = Vec::new();
+    for (session, job) in exec.watch().0 {
+        if exec.release(&session, job.id).await {
+            left.push(Left {
+                command: job.command,
+                pid: job.pid,
+                output: job.output,
+            });
+        }
+    }
+    left
+}
+
+/// Says on stderr what was left running, and how to stop it.
+fn say_left(left: &[Left]) {
+    for job in left {
+        eprintln!("Left running: {}", job.command);
+        if let Some(pid) = job.pid {
+            eprintln!("  Stop:    kill -- -{pid}");
+        }
+        eprintln!("  Output:  {}", job.output.display());
     }
 }
 
@@ -348,7 +392,76 @@ mod tests {
     use manifatura::actions::Approvals;
     use manifatura::durable::MemoryStorage;
     use manifatura::policy::{Effect, Policy};
+    use manifatura::tools::Local;
     use manifatura::{Agent, MemoryStore, Runtime, SessionId, Tool, testing::ScriptedProvider};
+
+    #[test]
+    fn what_a_turn_put_in_the_background_outlives_rho() {
+        let runs = |pid: u32| {
+            let pid = pid.to_string();
+            let ps = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&ps.stdout).trim().to_owned();
+            !state.is_empty() && !state.starts_with('Z')
+        };
+        let tokio = tokio::runtime::Runtime::new().unwrap();
+        let (left, waited_on) = tokio.block_on(async {
+            let exec = Exec::new();
+            let p = ScriptedProvider::new()
+                .call("exec_command", json!({"cmd": "sleep 30 &"}))
+                .call(
+                    "exec_command",
+                    json!({"cmd": "sleep 30; echo", "yield_time_ms": 250}),
+                )
+                .text("It runs.");
+            let rt = Runtime::builder()
+                .provider(p)
+                .env(Local::new(std::env::temp_dir()).unwrap())
+                .model("m")
+                .build();
+            let agent = Agent::new("x").tools(exec.tools());
+            let session = rt.session(&agent, SessionId::from("left"));
+            session
+                .prompt("start it")
+                .await
+                .unwrap()
+                .wait()
+                .await
+                .unwrap();
+            let left = leave_running(&exec).await;
+            (left, exec.watch().0[0].1.pid.unwrap())
+        });
+        drop(tokio);
+        assert_eq!(
+            left.len(),
+            1,
+            "only the one put in the background: {left:?}"
+        );
+        assert_eq!(left[0].command, "sleep 30 &");
+        let pid = left[0].pid.unwrap();
+        // The shell is gone; what it started is in its group.
+        let group = || {
+            let group = format!("-{pid}");
+            std::process::Command::new("kill")
+                .args(["-0", "--", &group])
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(group(), "outlives the runtime");
+        for _ in 0..200 {
+            if !runs(waited_on) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(!runs(waited_on), "a command rho was still following stops");
+        let _ = std::process::Command::new("kill")
+            .args(["--", &format!("-{pid}")])
+            .status();
+    }
 
     #[tokio::test]
     async fn a_headless_call_the_rules_ask_about_waits_and_is_approved_across_resume() {

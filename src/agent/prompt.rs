@@ -13,6 +13,12 @@ use super::Prepared;
 /// follow it.
 pub(crate) const BASE: &str = include_str!("../system.md");
 
+/// What a headless run adds: rho exits after the reply, and what happens to commands still running then.
+pub(crate) const HEADLESS: &str = "\
+This run has no screen: rho exits after your final reply, and a command still running under a session ID stops then. \
+When the user wants a server or another job to keep running, put it in the background of its command \
+(`server > server.log 2>&1 &`), then check from another command that it runs.";
+
 /// The file in rho's config directory that replaces [`BASE`].
 pub(crate) const SYSTEM_FILE: &str = "system.md";
 

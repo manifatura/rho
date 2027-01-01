@@ -381,7 +381,11 @@ pub(crate) async fn prepare(
     tools.extend(skills.tool());
     let (base, problem) = Base::load(&paths::config_dir());
     problems.extend(problem);
-    let instructions = prompt::instructions(&base.text, &tools, &files, &skills, env.as_ref());
+    let start = match options.headless {
+        true => format!("{}\n\n{}", base.text, prompt::HEADLESS),
+        false => base.text.clone(),
+    };
+    let instructions = prompt::instructions(&start, &tools, &files, &skills, env.as_ref());
 
     let durable = durable(journal.clone());
     let media = media::MediaContext::default();

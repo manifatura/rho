@@ -24,6 +24,18 @@ A headless run uses your connections, config, rules, MCP servers and hooks, as r
 
 A run that nobody watches, such as one in a throwaway container, can go on to the end with `--auto --skip-guards`: only your own `ask` and `deny` rules then stop a call. `--skip-guards` alone isn't auto mode: what would ask without a guard still asks. The sandbox stays on, but it lets commands write in your workspace, so `rm -rf` there runs.
 
+## Servers and other background jobs
+
+When the turn ends, what its commands put in the background (`server &`) keeps running, and rho says on stderr what that is and how to stop it:
+
+```text
+Left running: python3 -m http.server 8000 > server.log 2>&1 &
+  Stop:    kill -- -48213
+  Output:  /tmp/mf-48190-2d5d28/exec/01a2c0c03671/output
+```
+
+A command rho is still following when the turn ends stops with rho, as everything does when you quit rho on the screen or a turn fails. In bubblewrap's sandbox, on Linux, a job ends as soon as its command does; one that should stay has to run outside the sandbox, which asks you first.
+
 ## Approvals
 
 What would ask on the screen suspends a headless run: the reply so far is printed, the call waits, and rho exits with code 2, saying how to go on:
@@ -66,9 +78,11 @@ A redirect to another host follows your rules, as a fetch of that host. Where th
 With `--json`, each event of the turn is a line of JSON as it happens. The last line of a completed, suspended, or failed turn is its outcome:
 
 ```json
-{"type": "outcome", "status": "completed", "session": "01a2…", "turn": 1, "text": "…", "usage": {…}}
-{"type": "outcome", "status": "suspended", "session": "01a2…", "turn": 1, "kind": "approval", "data": {"token": "…", "tool": "exec_command", …}, "usage": {…}}
+{"type": "outcome", "status": "completed", "session": "01a2…", "turn": 1, "text": "…", "usage": {…}, "background": []}
+{"type": "outcome", "status": "suspended", "session": "01a2…", "turn": 1, "kind": "approval", "data": {"token": "…", "tool": "exec_command", …}, "usage": {…}, "background": []}
 {"type": "outcome", "status": "error", "session": "01a2…", "error": {"message": "model call failed: …"}}
 ```
+
+`background` lists what a completed or suspended turn [left running](#servers-and-other-background-jobs), each with its `command`, `pid` (its process group) and `output` file.
 
 Errors still go to stderr and exit with code `1`. If an error prevents the turn from starting, or the process is killed, there may be no outcome line.

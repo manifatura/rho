@@ -13,6 +13,7 @@ Changes people notice go under `## Unreleased` as they land. At release, the rel
 - rho no longer tells the model about tools a rule denies.
 - Models on an OpenAI-compatible server keep their reasoning from one step to the next. rho dropped it, so after each tool call the model saw what it had done but not why, and could work out the same thing again.
 - Report failed headless turns as a final `error` outcome in JSON output.
+- A server or another job that `rho -p` puts in the background keeps running after rho exits, which stopped it before. rho says what it left running and how to stop it.
 - `grep` always shows the match in a long line, such as minified code or JSON on one line. Before, rho saw only the first 300 characters, and could miss what it had found.
 
 ## 0.2.0
